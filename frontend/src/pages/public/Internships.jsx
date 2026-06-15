@@ -151,7 +151,7 @@ export default function Internships() {
             <button
               key={d}
               onClick={() => { setSelectedDomain(d); setShowForm(true); }}
-              data-testid={`domain-${d.toLowerCase().replace(/\s/g, "-")}`}
+              data-testid={`domain-apply-${d.toLowerCase().replace(/\s/g, "-")}`}
               className="bg-white p-5 text-left hover:bg-[#002FA7] hover:text-white group transition-colors duration-200"
             >
               <div className="font-mono-tag text-xs text-[#9CA3AF] group-hover:text-white/60">

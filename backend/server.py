@@ -976,17 +976,23 @@ async def on_start():
 app.include_router(api)
 
 frontend_url = os.environ.get("FRONTEND_URL", "")
-origins = ["*"]
 if frontend_url:
-    origins = [frontend_url]
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[frontend_url],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+else:
+    # Fallback (no FRONTEND_URL set): wildcard origins WITHOUT credentials
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 
 @app.on_event("shutdown")
