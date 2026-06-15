@@ -58,6 +58,33 @@ export default function AdminAnalytics() {
           </ul>
         </div>
       </div>
+
+      <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="bg-[#0A0A0A] border border-white/10 p-6" data-testid="top-countries-card">
+          <div className="font-mono-tag text-xs uppercase tracking-widest text-[#E53935] mb-4">/ Top countries</div>
+          <ul className="space-y-2 text-sm">
+            {(!data.top_countries || data.top_countries.length === 0) && <li className="text-white/40 font-mono-tag">No location data yet.</li>}
+            {(data.top_countries || []).map((c) => (
+              <li key={c.country} className="flex justify-between border-b border-white/10 pb-2">
+                <span className="font-mono-tag">{c.country || "—"}</span>
+                <span className="font-display font-bold">{c.count}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="bg-[#0A0A0A] border border-white/10 p-6" data-testid="top-cities-card">
+          <div className="font-mono-tag text-xs uppercase tracking-widest text-[#E53935] mb-4">/ Top cities</div>
+          <ul className="space-y-2 text-sm">
+            {(!data.top_cities || data.top_cities.length === 0) && <li className="text-white/40 font-mono-tag">No city data yet.</li>}
+            {(data.top_cities || []).map((c, i) => (
+              <li key={`${c.city}-${i}`} className="flex justify-between border-b border-white/10 pb-2">
+                <span className="font-mono-tag">{c.city}{c.country ? `, ${c.country}` : ""}</span>
+                <span className="font-display font-bold">{c.count}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
     </div>
   );
 }

@@ -91,6 +91,20 @@ export default function VerifyCertificate() {
                   <Row label="Completion Date" value={result.certificate.completion_date} />
                   <Row label="Issue Date" value={result.certificate.issue_date} />
                   {result.certificate.grade && <Row label="Grade" value={result.certificate.grade} />}
+                  {(result.certificate.letter_recommendation || result.certificate.letter_appreciation) && (
+                    <div className="flex gap-2 flex-wrap pt-2" data-testid="verify-extras">
+                      {result.certificate.letter_recommendation && (
+                        <span className="bg-[#002FA7] text-white text-xs font-mono-tag px-3 py-1">
+                          + Letter of Recommendation
+                        </span>
+                      )}
+                      {result.certificate.letter_appreciation && (
+                        <span className="bg-[#E53935] text-white text-xs font-mono-tag px-3 py-1">
+                          + Letter of Appreciation
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div className="border border-border p-4 flex flex-col items-center justify-center bg-[#FAFAFA]">
                   <div className="w-32 h-32 bg-white border border-border flex items-center justify-center" data-testid="qr-placeholder">

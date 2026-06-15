@@ -4,6 +4,7 @@ import { COMPANY } from "../../lib/constants";
 import { useVisitorTracker } from "../../lib/tracker";
 import { ArrowUpRight, Menu } from "lucide-react";
 import { useState } from "react";
+import CookieBanner from "../CookieBanner";
 
 const NAV = [
   { to: "/", label: "Home" },
@@ -129,6 +130,7 @@ export default function PublicLayout() {
           </div>
         </div>
       </footer>
+      <CookieBanner />
     </div>
   );
 }

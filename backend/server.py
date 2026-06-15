@@ -265,7 +265,9 @@ class CertificateIn(BaseModel):
     domain: str
     duration: str  # e.g. "8 weeks"
     completion_date: str  # YYYY-MM-DD
-    grade: Optional[str] = None
+    application_id: Optional[str] = None  # link to InternshipApplication.application_id
+    letter_recommendation: bool = False
+    letter_appreciation: bool = False
     certificate_url: Optional[str] = None
 
 
@@ -551,7 +553,8 @@ async def book_appointment(payload: AppointmentIn):
     doc["id"] = new_id()
     doc["slot_utc"] = slot_iso
     doc["status"] = "confirmed"
-    doc["meeting_link"] = f"https://meet.chandwebtech.com/{new_id()[:10]}"  # mock
+    static_meet = os.environ.get("MEETING_URL", "").strip()
+    doc["meeting_link"] = static_meet  # may be empty string
     doc["created_at"] = now_utc().isoformat()
     await db.appointments.insert_one(doc)
 
@@ -563,12 +566,17 @@ async def book_appointment(payload: AppointmentIn):
     local_time = payload.slot_utc.astimezone(client_tz).strftime("%A, %b %d, %Y · %I:%M %p %Z")
 
     # Email to client
+    meeting_html = (
+        f"<p><b>Google Meet Link:</b> <a href='{doc['meeting_link']}'>{doc['meeting_link']}</a></p>"
+        if doc["meeting_link"]
+        else "<p><b>Google Meet Link:</b> We'll send the meeting link in a follow-up email shortly before the call.</p>"
+    )
     send_email_async(
         payload.email,
         f"Your consultation is confirmed — {COMPANY_NAME}",
         f"<h2>Booking Confirmed</h2><p>Hi {payload.name},</p>"
         f"<p>Your free consultation is scheduled for <b>{local_time}</b>.</p>"
-        f"<p><b>Meeting Link:</b> <a href='{doc['meeting_link']}'>{doc['meeting_link']}</a></p>"
+        f"{meeting_html}"
         f"<p>You will receive reminders 24 hours and 1 hour before the meeting.</p>",
     )
     # Email to admin
@@ -578,7 +586,7 @@ async def book_appointment(payload: AppointmentIn):
         f"<p><b>Name:</b> {payload.name}<br/><b>Email:</b> {payload.email}<br/>"
         f"<b>Country:</b> {payload.country or '-'}<br/><b>Company:</b> {payload.company or '-'}<br/>"
         f"<b>Time:</b> {local_time}<br/><b>Topic:</b> {payload.topic or '-'}<br/>"
-        f"<b>Meeting Link:</b> {doc['meeting_link']}</p>",
+        f"<b>Meeting Link:</b> {doc['meeting_link'] or '(not set — please create a Google Meet & share with client)'}</p>",
     )
     doc.pop("_id", None)
     return {"ok": True, "appointment": doc, "display_time": local_time}
@@ -671,10 +679,18 @@ async def verify_certificate(cert_id: Optional[str] = None, name: Optional[str] 
 
 @api.post("/admin/certificates")
 async def create_certificate(payload: CertificateIn, _: dict = Depends(require_admin)):
-    # Generate a CWT2026-001 style ID
-    year = datetime.now(timezone.utc).strftime("%Y")
-    count = await db.certificates.count_documents({}) + 1
-    cert_id = f"CWT{year}-{count:04d}"
+    # If linked to an internship application, reuse the application_id as the certificate_id
+    if payload.application_id:
+        existing = await db.certificates.find_one({"certificate_id": payload.application_id})
+        if existing:
+            raise HTTPException(409, "A certificate already exists for this application")
+        cert_id = payload.application_id
+    else:
+        # Auto-numbered CWT2026-NNNN style ID
+        year = datetime.now(timezone.utc).strftime("%Y")
+        count = await db.certificates.count_documents({"certificate_id": {"$regex": f"^CWT{year}-"}}) + 1
+        cert_id = f"CWT{year}-{count:04d}"
+
     doc = payload.model_dump()
     doc["id"] = new_id()
     doc["certificate_id"] = cert_id
@@ -683,12 +699,21 @@ async def create_certificate(payload: CertificateIn, _: dict = Depends(require_a
     await db.certificates.insert_one(doc)
 
     if payload.student_email:
+        extras = []
+        if payload.letter_recommendation:
+            extras.append("Letter of Recommendation")
+        if payload.letter_appreciation:
+            extras.append("Letter of Appreciation")
+        extras_html = ""
+        if extras:
+            extras_html = "<p>We've also enclosed: <b>" + " & ".join(extras) + "</b>.</p>"
         send_email_async(
             payload.student_email,
             f"Your Certificate is Ready — {COMPANY_NAME}",
             f"<h2>Congratulations, {payload.student_name}!</h2>"
             f"<p>Your internship completion certificate for <b>{payload.domain}</b> is now available.</p>"
             f"<p><b>Certificate ID:</b> {cert_id}</p>"
+            f"{extras_html}"
             f"<p>Verify anytime at our public portal.</p>",
         )
     doc.pop("_id", None)
@@ -809,13 +834,38 @@ async def delete_team(tid: str, _: dict = Depends(require_admin)):
 # ---------------------------------------------------------------------------
 
 def _parse_geo(ip: str) -> dict:
-    # In MVP we won't call external geoip service. Return placeholder.
-    return {"country": None, "state": None, "city": None}
+    """Look up IP -> country/region/city via ipinfo.io. Returns empty dict on failure."""
+    fallback = {"country": None, "region": None, "city": None, "loc": None}
+    if not ip or ip in ("127.0.0.1", "0.0.0.0", "unknown", "localhost", "::1"):
+        return fallback
+    token = os.environ.get("IPINFO_TOKEN", "")
+    if not token:
+        return fallback
+    try:
+        import requests
+        r = requests.get(
+            f"https://ipinfo.io/{ip}/json",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=3,
+        )
+        if r.status_code == 200:
+            d = r.json()
+            return {
+                "country": d.get("country"),
+                "region": d.get("region"),
+                "city": d.get("city"),
+                "loc": d.get("loc"),
+            }
+    except Exception as e:
+        logger.warning(f"[GEO] lookup failed for {ip}: {e}")
+    return fallback
 
 
 @api.post("/visitors/track")
 async def track_visitor(payload: VisitorIn, request: Request):
-    ip = request.client.host if request.client else "0.0.0.0"
+    # Honor X-Forwarded-For (we're behind ingress)
+    xff = request.headers.get("x-forwarded-for", "")
+    ip = xff.split(",")[0].strip() if xff else (request.client.host if request.client else "0.0.0.0")
     geo = _parse_geo(ip)
     doc = payload.model_dump()
     doc["id"] = new_id()
@@ -846,6 +896,22 @@ async def analytics(_: dict = Depends(require_admin)):
     ])
     top_pages = [{"page": r["_id"], "count": r["count"]} async for r in top_pages_cursor]
 
+    top_countries_cursor = db.visitors.aggregate([
+        {"$match": {"country": {"$ne": None}}},
+        {"$group": {"_id": "$country", "count": {"$sum": 1}}},
+        {"$sort": {"count": -1}},
+        {"$limit": 10},
+    ])
+    top_countries = [{"country": r["_id"], "count": r["count"]} async for r in top_countries_cursor]
+
+    top_cities_cursor = db.visitors.aggregate([
+        {"$match": {"city": {"$ne": None}}},
+        {"$group": {"_id": {"city": "$city", "country": "$country"}, "count": {"$sum": 1}}},
+        {"$sort": {"count": -1}},
+        {"$limit": 10},
+    ])
+    top_cities = [{"city": r["_id"]["city"], "country": r["_id"].get("country"), "count": r["count"]} async for r in top_cities_cursor]
+
     leads_count = await db.leads.count_documents({})
     conversion = round((leads_count / total * 100), 2) if total else 0
 
@@ -866,6 +932,8 @@ async def analytics(_: dict = Depends(require_admin)):
         "leads_count": leads_count,
         "conversion_rate": conversion,
         "top_pages": top_pages,
+        "top_countries": top_countries,
+        "top_cities": top_cities,
         "last_7_days": last_7,
     }
 

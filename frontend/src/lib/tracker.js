@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { api } from "./api";
+import { hasCookieConsent } from "../components/CookieBanner";
 
 function getSessionId() {
   let sid = localStorage.getItem("cwt_sid");
@@ -48,6 +49,7 @@ export function useVisitorTracker(projectId) {
   const loc = useLocation();
   const lastTracked = useRef("");
   useEffect(() => {
+    if (!hasCookieConsent()) return; // respect consent
     const key = `${loc.pathname}${projectId || ""}`;
     if (lastTracked.current === key) return;
     lastTracked.current = key;
