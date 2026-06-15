@@ -38,8 +38,11 @@ JWT_SECRET = os.environ["JWT_SECRET"]
 JWT_ALGO = "HS256"
 ACCESS_TTL_MIN = 60 * 24  # 24h
 REFRESH_TTL_DAYS = 7
-COMPANY_EMAIL = os.environ.get("COMPANY_EMAIL", "contact@chandwebtech.com")
-COMPANY_NAME = os.environ.get("COMPANY_NAME", "Chand Web Technology Private Limited")
+COMPANY_EMAIL = os.environ.get("COMPANY_EMAIL", "info@chandwebtechnology.com")
+COMPANY_NAME = os.environ.get("COMPANY_NAME", "CHAND WEB TECHNOLOGY PRIVATE LIMITED")
+OFFICIAL_EMAIL = os.environ.get("OFFICIAL_EMAIL", COMPANY_EMAIL)
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", COMPANY_EMAIL)
+INTERNSHIP_EMAIL = os.environ.get("INTERNSHIP_EMAIL", COMPANY_EMAIL)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s :: %(message)s")
 logger = logging.getLogger("chand")
@@ -112,6 +115,55 @@ def slugify(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 import threading
+import time
+import bleach
+from collections import defaultdict
+
+# ---------------------------------------------------------------------------
+# Simple in-memory rate limiter
+# ---------------------------------------------------------------------------
+
+_rl_store: "defaultdict[str, list]" = defaultdict(list)
+_rl_lock = threading.Lock()
+
+
+def rate_limit(key: str, max_calls: int, window_sec: int) -> bool:
+    """Return True if call is allowed, False if rate-limited."""
+    now = time.time()
+    cutoff = now - window_sec
+    with _rl_lock:
+        bucket = _rl_store[key]
+        # purge expired
+        while bucket and bucket[0] < cutoff:
+            bucket.pop(0)
+        if len(bucket) >= max_calls:
+            return False
+        bucket.append(now)
+        return True
+
+
+def client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+# Honeypot field name — bots fill it, humans don't see it.
+HONEYPOT_FIELD = "website_url"
+
+ALLOWED_HTML_TAGS = [
+    "p", "br", "strong", "em", "u", "ul", "ol", "li", "blockquote", "code",
+    "pre", "h1", "h2", "h3", "h4", "h5", "h6", "a", "img", "hr", "span", "div",
+]
+ALLOWED_HTML_ATTRS = {"a": ["href", "title", "target", "rel"], "img": ["src", "alt", "title"], "*": ["class"]}
+
+
+def sanitize_html(value: str) -> str:
+    if not value:
+        return ""
+    return bleach.clean(value, tags=ALLOWED_HTML_TAGS, attributes=ALLOWED_HTML_ATTRS, strip=True)
+
 
 def send_email(to_email: str, subject: str, html_body: str, text_body: Optional[str] = None) -> bool:
     smtp_host = os.environ.get("SMTP_HOST", "")
@@ -218,6 +270,7 @@ class LeadIn(BaseModel):
     message: str
     form_type: Literal["contact", "quote", "consultation"] = "contact"
     source_url: Optional[str] = None
+    website_url: Optional[str] = None  # honeypot — must be empty
 
 
 class ProjectIn(BaseModel):
@@ -243,6 +296,7 @@ class AppointmentIn(BaseModel):
     duration_min: int = 30
     topic: Optional[str] = None
     notes: Optional[str] = None
+    website_url: Optional[str] = None  # honeypot — must be empty
 
 
 class InternshipApplicationIn(BaseModel):
@@ -257,6 +311,7 @@ class InternshipApplicationIn(BaseModel):
     github: Optional[str] = None
     resume_url: Optional[str] = None  # paste link for MVP
     cover_note: Optional[str] = None
+    website_url: Optional[str] = None  # honeypot
 
 
 class CertificateIn(BaseModel):
@@ -327,7 +382,7 @@ class LeadStatusUpdate(BaseModel):
 @api.post("/auth/login")
 async def login(payload: LoginIn, request: Request):
     email = payload.email.lower().strip()
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request)
     identifier = f"{ip}:{email}"
 
     attempt = await db.login_attempts.find_one({"identifier": identifier})
@@ -394,16 +449,24 @@ async def refresh_token(request: Request):
 
 @api.post("/leads")
 async def create_lead(payload: LeadIn, request: Request):
-    doc = payload.model_dump()
+    ip = client_ip(request)
+    # Honeypot: bots fill the hidden field; humans never see it
+    if payload.website_url:
+        logger.info(f"[HONEYPOT] blocked lead from {ip}")
+        return {"ok": True, "lead": {}}  # silent fake-success
+    if not rate_limit(f"lead:{ip}", 5, 60):
+        raise HTTPException(429, "Too many submissions. Please wait a minute.")
+
+    doc = payload.model_dump(exclude={"website_url"})
     doc["id"] = new_id()
     doc["status"] = "new"
-    doc["ip"] = request.client.host if request.client else None
+    doc["ip"] = ip
     doc["created_at"] = now_utc().isoformat()
     await db.leads.insert_one(doc)
 
     # Email to admin
     send_email_async(
-        COMPANY_EMAIL,
+        OFFICIAL_EMAIL,
         f"New {payload.form_type} lead: {payload.name}",
         f"<h3>New lead received</h3><p><b>Name:</b> {payload.name}<br/><b>Email:</b> {payload.email}<br/>"
         f"<b>Phone:</b> {payload.phone or '-'}<br/><b>Company:</b> {payload.company or '-'}<br/>"
@@ -415,7 +478,7 @@ async def create_lead(payload: LeadIn, request: Request):
         payload.email,
         f"We received your message — {COMPANY_NAME}",
         f"<p>Hi {payload.name},</p><p>Thanks for reaching out to {COMPANY_NAME}. "
-        f"Our team will get back to you within 24 hours.</p><p>— Team Chand Web Tech</p>",
+        f"Our team will get back to you within 24 hours.</p><p>— Team Chand Web Technology</p>",
     )
     doc.pop("_id", None)
     return {"ok": True, "lead": doc}
@@ -501,14 +564,17 @@ async def project_click(project_id: str):
 # Appointments
 # ---------------------------------------------------------------------------
 
-WORK_START_HOUR = 9   # 9 AM company tz
-WORK_END_HOUR = 18    # 6 PM company tz
-COMPANY_TZ = ZoneInfo("America/New_York")
+WORK_START_HOUR = int(os.environ.get("WORK_START_HOUR", "9"))
+WORK_END_HOUR = int(os.environ.get("WORK_END_HOUR", "19"))
+COMPANY_TZ = ZoneInfo(os.environ.get("COMPANY_TIMEZONE", "Asia/Kolkata"))
 SLOT_MIN = 30
+WORK_DAYS = {0, 1, 2, 3, 4, 5}  # Mon=0 .. Sat=5 ; Sunday(6) closed
 
 
 def _build_day_slots(day: date) -> List[datetime]:
     """All possible slot starts on `day` in company tz, returned as UTC datetimes."""
+    if day.weekday() not in WORK_DAYS:
+        return []
     slots = []
     cursor = datetime.combine(day, dtime(WORK_START_HOUR, 0), tzinfo=COMPANY_TZ)
     end = datetime.combine(day, dtime(WORK_END_HOUR, 0), tzinfo=COMPANY_TZ)
@@ -542,14 +608,21 @@ async def available_slots(day: str = Query(..., description="YYYY-MM-DD in compa
 
 
 @api.post("/appointments")
-async def book_appointment(payload: AppointmentIn):
+async def book_appointment(payload: AppointmentIn, request: Request):
+    ip = client_ip(request)
+    if payload.website_url:
+        logger.info(f"[HONEYPOT] blocked appointment from {ip}")
+        return {"ok": True, "appointment": {}, "display_time": ""}
+    if not rate_limit(f"appt:{ip}", 3, 60):
+        raise HTTPException(429, "Too many booking attempts. Please wait a minute.")
+
     slot_iso = payload.slot_utc.astimezone(timezone.utc).isoformat()
     # Prevent double booking
     existing = await db.appointments.find_one({"slot_utc": slot_iso, "status": {"$ne": "cancelled"}})
     if existing:
         raise HTTPException(409, "Slot already booked. Please pick another.")
 
-    doc = payload.model_dump()
+    doc = payload.model_dump(exclude={"website_url"})
     doc["id"] = new_id()
     doc["slot_utc"] = slot_iso
     doc["status"] = "confirmed"
@@ -581,7 +654,7 @@ async def book_appointment(payload: AppointmentIn):
     )
     # Email to admin
     send_email_async(
-        COMPANY_EMAIL,
+        OFFICIAL_EMAIL,
         f"New Booking — {payload.name} ({payload.country or '-'})",
         f"<p><b>Name:</b> {payload.name}<br/><b>Email:</b> {payload.email}<br/>"
         f"<b>Country:</b> {payload.country or '-'}<br/><b>Company:</b> {payload.company or '-'}<br/>"
@@ -609,9 +682,16 @@ async def cancel_appointment(aid: str, _: dict = Depends(require_admin)):
 # ---------------------------------------------------------------------------
 
 @api.post("/internships/apply")
-async def apply_internship(payload: InternshipApplicationIn):
+async def apply_internship(payload: InternshipApplicationIn, request: Request):
+    ip = client_ip(request)
+    if payload.website_url:
+        logger.info(f"[HONEYPOT] blocked internship apply from {ip}")
+        return {"ok": True, "application_id": "BLOCKED", "application": {}}
+    if not rate_limit(f"intern:{ip}", 3, 300):  # 3 per 5 minutes
+        raise HTTPException(429, "Too many applications. Please wait before trying again.")
+
     app_id = "CWT-INT-" + datetime.now(timezone.utc).strftime("%y%m") + "-" + new_id()[:6].upper()
-    doc = payload.model_dump()
+    doc = payload.model_dump(exclude={"website_url"})
     doc["id"] = new_id()
     doc["application_id"] = app_id
     doc["status"] = "pending"
@@ -625,12 +705,12 @@ async def apply_internship(payload: InternshipApplicationIn):
         f"<p>Your application for the <b>{payload.domain}</b> internship has been received.</p>"
         f"<p><b>Application ID:</b> {app_id}</p>"
         f"<p>Next steps:</p><ul>"
-        f"<li>Join our WhatsApp group: <a href='https://chat.whatsapp.com/chand-interns'>Chand Interns</a></li>"
-        f"<li>You will receive the internship guidelines & onboarding instructions soon.</li>"
-        f"</ul><p>— Chand Web Tech</p>",
+        f"<li>You will hear from our internship team at <b>{INTERNSHIP_EMAIL}</b> within 48 hours.</li>"
+        f"<li>Onboarding instructions & internship guidelines will follow.</li>"
+        f"</ul><p>— Internship Team, {COMPANY_NAME}</p>",
     )
     send_email_async(
-        COMPANY_EMAIL,
+        INTERNSHIP_EMAIL,
         f"New Internship Application — {payload.name} ({payload.domain})",
         f"<p><b>Application ID:</b> {app_id}<br/>"
         f"<b>Name:</b> {payload.name}<br/><b>Email:</b> {payload.email}<br/>"
@@ -758,6 +838,7 @@ async def create_post(payload: BlogPostIn, _: dict = Depends(require_admin)):
     doc = payload.model_dump()
     doc["id"] = new_id()
     doc["slug"] = doc["slug"] or slugify(doc["title"])
+    doc["content"] = sanitize_html(doc["content"])
     doc["created_at"] = now_utc().isoformat()
     await db.blog_posts.insert_one(doc)
     doc.pop("_id", None)
@@ -769,6 +850,7 @@ async def update_post(post_id: str, payload: BlogPostIn, _: dict = Depends(requi
     data = payload.model_dump()
     if not data["slug"]:
         data["slug"] = slugify(data["title"])
+    data["content"] = sanitize_html(data["content"])
     res = await db.blog_posts.update_one({"id": post_id}, {"$set": data})
     if res.matched_count == 0:
         raise HTTPException(404, "Not found")
@@ -1062,6 +1144,20 @@ async def on_start():
 
 # Mount router & middleware
 app.include_router(api)
+
+
+# Security headers (added on every response)
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "SAMEORIGIN"
+    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
+    resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    resp.headers["X-XSS-Protection"] = "0"  # Modern browsers — disable legacy filter
+    return resp
+
 
 frontend_url = os.environ.get("FRONTEND_URL", "")
 if frontend_url:

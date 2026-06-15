@@ -12,6 +12,7 @@ export default function Internships() {
   const [form, setForm] = useState({
     name: "", email: "", phone: "", college: "", degree: "", year: "",
     linkedin: "", github: "", resume_url: "", cover_note: "",
+    website_url: "", // honeypot
   });
   const [submitting, setSubmitting] = useState(false);
   const [appId, setAppId] = useState(null);
@@ -64,6 +65,17 @@ export default function Internships() {
         <p className="text-[#4B5563] mt-2">Fill the form below. We'll get back within 48 hours.</p>
 
         <form onSubmit={apply} className="mt-8 bg-white border border-border p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Honeypot */}
+          <input
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            value={form.website_url}
+            onChange={(e) => setForm({ ...form, website_url: e.target.value })}
+            className="hidden md:col-span-2"
+            data-testid="intern-honeypot"
+          />
           <Field label="Full name *" required value={form.name} onChange={(v) => setForm({ ...form, name: v })} testid="intern-name" />
           <Field label="Email *" type="email" required value={form.email} onChange={(v) => setForm({ ...form, email: v })} testid="intern-email" />
           <Field label="Phone *" required value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} testid="intern-phone" />

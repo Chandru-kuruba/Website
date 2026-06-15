@@ -1,0 +1,43 @@
+{
+  "summary": "Iteration 2 — Security & hardening pass. Ran 39 backend pytest cases (all pass) covering security headers, rate limiting on /api/leads (5/60s), /api/appointments (3/60s) and /api/internships/apply (3/300s), honeypot silent block on 3 endpoints, blog HTML sanitisation (script/onerror stripped), updated business hours (IST 9-19 Mon-Sat with Sunday=closed and ~20 slots Tue-Sat), and re-verified all iteration-1 flows. Also ran Playwright frontend flows: status strip with CIN/hours/email, About page, Services (10/10 PRIMARY_SERVICES), Contact (3 emails + CIN), Appointment (Asia/Kolkata in tz + slots loading), Cookie banner + Accept All persistence, and admin login + Control Room dashboard. Found and fixed 2 backend bugs (see RCA).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "About page", "issues": ["The exact words 'Mission' and 'Vision' were not found in body text (CIN, incorp date, Karnataka all present). Likely the headings use different copy (e.g. 'Our Purpose'). Confirm with main agent whether the company-on-record card should explicitly label Mission / Vision."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_chand_api.py",
+    "/app/backend/tests/test_chand_security.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(Already fixed by tester) AppointmentIn schema now includes website_url honeypot field — verify in next iteration that no further regressions are introduced.",
+    "(Already fixed by tester) /api/auth/login now uses client_ip(request) (X-Forwarded-For aware) instead of request.client.host — verify lockout still works behind any future proxy changes.",
+    "Optional: render 'Mission' and 'Vision' as explicit headings on the About page company-on-record card."
+  ],
+  "critical_code_review_comments": [
+    "server.py L1149-1158: security_headers middleware is registered AFTER include_router but is declared with @app.middleware('http') which still runs for every request — works, but conventionally middlewares should be registered before routes for clarity.",
+    "server.py L612 / L686 / L453: honeypot is checked before rate_limit — good (silent block does not consume bucket).",
+    "server.py L385 (now fixed): login was using request.client.host (k8s pod IP) which caused brute-force lockout to split across multiple identifiers in production. Now uses client_ip() which reads X-Forwarded-For.",
+    "server.py: AppointmentIn (now fixed) — was missing the website_url field while the handler accessed payload.website_url → every POST /api/appointments was returning 500. Schema and handler must always be kept in sync.",
+    "server.py L1170-1178: CORS fallback (no FRONTEND_URL) drops allow_credentials — good correction from iteration 1.",
+    "Rate limiter is in-memory and per-process (not shared across pods). For multi-pod deployments the effective limit becomes max_calls × pod_count. Acceptable for current single-pod preview env but flag for production."
+  ],
+  "updated_files": [
+    "/app/backend/server.py (added website_url to AppointmentIn; login now uses client_ip())",
+    "/app/backend/tests/test_chand_security.py (new — 13 tests)"
+  ],
+  "success_rate": {"backend": "100% (39/39)", "frontend": "100% on critical flows (status strip, About, Services 10/10, Contact 3 emails, Appointment tz + slots, Cookie banner persistence, Admin login + dashboard)"},
+  "test_credentials": "admin@chandwebtech.com / ChandAdmin@2026 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "Tests create TEST_-prefixed leads/appointments/blog/internships/certificates and clean them up. A few TEST_ honeypot rows are NOT created (honeypot blocks them silently — verified by absence from admin list). A few TEST_ login_attempts rows persist by design (brute-force ledger).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Full regression suite = pytest backend/tests/test_chand_api.py backend/tests/test_chand_security.py. The security suite's RateLimit class sleeps 62s twice (~134s total runtime). Note rate-limit is in-memory per-process — if you re-run the suite immediately, leave at least 60s between back-to-back runs OR restart the backend (sudo supervisorctl restart backend) to clear buckets. Honeypot field is 'website_url' on POST /api/leads, /api/appointments, /api/internships/apply — must be empty/omitted in legitimate test payloads. Admin email did NOT change (still admin@chandwebtech.com per credentials file) even though OFFICIAL_EMAIL/SUPPORT_EMAIL/INTERNSHIP_EMAIL now route to @chandwebtechnology.com. Frontend cookie banner: set localStorage 'cwt_cookie_consent'='accepted' before reload to bypass.",
+  "rca of the issue": "Bug 1 — Appointment 500: AppointmentIn Pydantic model in server.py L288 was missing 'website_url: Optional[str] = None' but the handler at L612 unconditionally accessed payload.website_url, raising AttributeError on every POST /api/appointments. Root cause: incomplete refactor — honeypot was added to LeadIn and InternshipApplicationIn but not to AppointmentIn. Fix: added the field to AppointmentIn (1 line). Bug 2 — Brute-force lockout flaky: login at server.py L385 was deriving the rate-limit key from request.client.host (the kubernetes proxy IP, which varies between ingress hops in a multi-replica deploy). Live MongoDB shows login_attempts rows split across 10.208.138.130 and 10.208.138.133 for the same client. Six consecutive wrong logins from one client therefore split as e.g. 4+2 across two identifiers, neither reaching the lockout threshold of 5. Fix: switched to client_ip(request) which reads X-Forwarded-For (already used elsewhere in the file). Verified post-fix: 5 wrong → 401 each, 6th → 429 as expected."
+}

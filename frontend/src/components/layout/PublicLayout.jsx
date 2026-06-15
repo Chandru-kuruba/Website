@@ -1,15 +1,15 @@
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { COMPANY } from "../../lib/constants";
 import { useVisitorTracker } from "../../lib/tracker";
-import { ArrowUpRight, Menu } from "lucide-react";
-import { useState } from "react";
+import { ArrowUpRight, Menu, Mail, Clock } from "lucide-react";
 import CookieBanner from "../CookieBanner";
 
 const NAV = [
   { to: "/", label: "Home" },
   { to: "/services", label: "Services" },
   { to: "/projects", label: "Projects" },
+  { to: "/about", label: "About" },
   { to: "/appointment", label: "Appointment" },
   { to: "/internships", label: "Internships" },
   { to: "/verify-certificate", label: "Verify" },
@@ -29,6 +29,15 @@ export default function PublicLayout() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#111827]">
+      {/* tiny status strip */}
+      <div className="bg-[#0A0A0A] text-white/70 text-[11px] font-mono-tag" data-testid="status-strip">
+        <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-2 flex items-center justify-between gap-4">
+          <span className="hidden md:flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-green-400" /> CIN · {COMPANY.cin}</span>
+          <span className="flex items-center gap-2"><Clock className="w-3 h-3" /> {COMPANY.hoursShort}</span>
+          <a href={`mailto:${COMPANY.officialEmail}`} className="hidden md:flex items-center gap-2 hover:text-white"><Mail className="w-3 h-3" /> {COMPANY.officialEmail}</a>
+        </div>
+      </div>
+
       <header className="sticky top-0 z-40 glass" data-testid="public-header">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 h-16 flex items-center justify-between">
           <Link to="/" data-testid="brand-link" className="flex items-center gap-2">
@@ -93,27 +102,34 @@ export default function PublicLayout() {
       </main>
 
       <footer className="border-t border-border bg-[#0A0A0A] text-white mt-24" data-testid="public-footer">
-        <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-16 grid grid-cols-1 md:grid-cols-4 gap-8">
-          <div className="md:col-span-2">
+        <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-16 grid grid-cols-1 md:grid-cols-12 gap-10">
+          <div className="md:col-span-4">
             <div className="flex items-center gap-2 mb-4">
               <div className="w-7 h-7 bg-[#002FA7] flex items-center justify-center">
                 <span className="font-display text-white font-bold text-sm">C</span>
               </div>
               <span className="font-display font-bold tracking-tight">{COMPANY.name}</span>
             </div>
-            <p className="text-sm text-white/70 max-w-md leading-relaxed">{COMPANY.tagline}</p>
-            <p className="text-xs text-white/40 mt-6 font-mono-tag">{COMPANY.legal}</p>
+            <p className="text-sm text-white/70 max-w-md leading-relaxed">{COMPANY.description}</p>
+            <div className="mt-6 space-y-1 text-xs text-white/40 font-mono-tag">
+              <div>{COMPANY.legal}</div>
+              <div>CIN · {COMPANY.cin}</div>
+              <div>Incorporated · {COMPANY.incorpDate} · {COMPANY.registeredState}</div>
+            </div>
           </div>
-          <div>
+
+          <div className="md:col-span-2">
             <div className="text-xs uppercase tracking-[0.2em] text-white/40 mb-4 font-display">Company</div>
             <ul className="space-y-2 text-sm">
+              <li><Link to="/about" className="hover:text-[#E53935]">About</Link></li>
               <li><Link to="/services" className="hover:text-[#E53935]">Services</Link></li>
               <li><Link to="/projects" className="hover:text-[#E53935]">Projects</Link></li>
               <li><Link to="/blog" className="hover:text-[#E53935]">Blog</Link></li>
               <li><Link to="/contact" className="hover:text-[#E53935]">Contact</Link></li>
             </ul>
           </div>
-          <div>
+
+          <div className="md:col-span-2">
             <div className="text-xs uppercase tracking-[0.2em] text-white/40 mb-4 font-display">Portals</div>
             <ul className="space-y-2 text-sm">
               <li><Link to="/appointment" className="hover:text-[#E53935]">Book a Call</Link></li>
@@ -122,11 +138,23 @@ export default function PublicLayout() {
               <li><Link to="/admin/login" className="hover:text-[#E53935]">Admin</Link></li>
             </ul>
           </div>
+
+          <div className="md:col-span-4">
+            <div className="text-xs uppercase tracking-[0.2em] text-white/40 mb-4 font-display">Reach us</div>
+            <ul className="space-y-2 text-sm">
+              <li><a href={`mailto:${COMPANY.officialEmail}`} className="hover:text-[#E53935]">{COMPANY.officialEmail} <span className="text-white/40 text-xs">— general</span></a></li>
+              <li><a href={`mailto:${COMPANY.supportEmail}`} className="hover:text-[#E53935]">{COMPANY.supportEmail} <span className="text-white/40 text-xs">— support</span></a></li>
+              <li><a href={`mailto:${COMPANY.internshipEmail}`} className="hover:text-[#E53935]">{COMPANY.internshipEmail} <span className="text-white/40 text-xs">— internships</span></a></li>
+            </ul>
+            <div className="mt-4 text-xs text-white/40 font-mono-tag">{COMPANY.hours}</div>
+            <a href={COMPANY.website} target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs text-white/40 font-mono-tag hover:text-white">{COMPANY.website} <ArrowUpRight className="w-3 h-3 ml-1" /></a>
+          </div>
         </div>
+
         <div className="border-t border-white/10">
           <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-6 flex flex-col md:flex-row items-center justify-between gap-3">
-            <span className="text-xs text-white/40 font-mono-tag">© 2026 {COMPANY.legal}</span>
-            <span className="text-xs text-white/40 font-mono-tag">Made for USA clinics, salons, restaurants & startups.</span>
+            <span className="text-xs text-white/40 font-mono-tag">© {new Date().getFullYear()} {COMPANY.legal} · All rights reserved.</span>
+            <span className="text-xs text-white/40 font-mono-tag">Built by humans, for humans · Bengaluru → USA</span>
           </div>
         </div>
       </footer>

@@ -4,9 +4,10 @@ import { toast } from "sonner";
 import { Calendar, Clock, Globe, CheckCircle2 } from "lucide-react";
 
 const COMMON_TZ = [
+  "Asia/Kolkata",
   "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
   "America/Phoenix", "America/Anchorage", "Pacific/Honolulu",
-  "Europe/London", "Europe/Berlin", "Asia/Kolkata", "Asia/Dubai", "Asia/Singapore",
+  "Europe/London", "Europe/Berlin", "Asia/Dubai", "Asia/Singapore",
   "Australia/Sydney", "UTC",
 ];
 
@@ -37,6 +38,7 @@ export default function Appointment() {
   const [confirmation, setConfirmation] = useState(null);
   const [form, setForm] = useState({
     name: "", email: "", phone: "", company: "", country: "USA", topic: "", notes: "",
+    website_url: "", // honeypot
   });
   const [submitting, setSubmitting] = useState(false);
 
@@ -175,6 +177,17 @@ export default function Appointment() {
         {/* form */}
         <div className="lg:col-span-5" data-testid="appointment-form-side">
           <form onSubmit={book} className="bg-white border border-border p-6 space-y-4">
+            {/* Honeypot */}
+            <input
+              type="text"
+              tabIndex={-1}
+              autoComplete="off"
+              aria-hidden="true"
+              value={form.website_url}
+              onChange={(e) => setForm({ ...form, website_url: e.target.value })}
+              className="hidden"
+              data-testid="appt-honeypot"
+            />
             <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#002FA7]">/ Your details</div>
             {selected ? (
               <div className="bg-[#FAFAFA] border border-border p-3 text-sm" data-testid="selected-slot-info">
