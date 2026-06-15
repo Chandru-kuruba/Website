@@ -1,89 +1,994 @@
-from fastapi import FastAPI, APIRouter
 from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-import os
-import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
-
 
 ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+load_dotenv(ROOT_DIR / ".env")
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
+import os
+import re
+import uuid
+import secrets
+import logging
+import smtplib
+import io
+import base64
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+from datetime import datetime, timezone, timedelta, date, time as dtime
+from typing import List, Optional, Literal
+
+import jwt
+import bcrypt
+from fastapi import FastAPI, APIRouter, Depends, HTTPException, Request, Response, Query, status
+from fastapi.responses import JSONResponse
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from zoneinfo import ZoneInfo
+
+# ---------------------------------------------------------------------------
+# Config
+# ---------------------------------------------------------------------------
+
+mongo_url = os.environ["MONGO_URL"]
 client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+db = client[os.environ["DB_NAME"]]
 
-# Create the main app without a prefix
-app = FastAPI()
+JWT_SECRET = os.environ["JWT_SECRET"]
+JWT_ALGO = "HS256"
+ACCESS_TTL_MIN = 60 * 24  # 24h
+REFRESH_TTL_DAYS = 7
+COMPANY_EMAIL = os.environ.get("COMPANY_EMAIL", "contact@chandwebtech.com")
+COMPANY_NAME = os.environ.get("COMPANY_NAME", "Chand Web Technology Private Limited")
 
-# Create a router with the /api prefix
-api_router = APIRouter(prefix="/api")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s :: %(message)s")
+logger = logging.getLogger("chand")
+
+app = FastAPI(title="Chand Web Tech API")
+api = APIRouter(prefix="/api")
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+def new_id() -> str:
+    return str(uuid.uuid4())
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
+def hash_password(pw: str) -> str:
+    return bcrypt.hashpw(pw.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(pw: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(pw.encode("utf-8"), hashed.encode("utf-8"))
+    except Exception:
+        return False
+
+
+def create_access_token(user_id: str, email: str, role: str) -> str:
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "role": role,
+        "type": "access",
+        "exp": now_utc() + timedelta(minutes=ACCESS_TTL_MIN),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+
+def create_refresh_token(user_id: str) -> str:
+    payload = {
+        "sub": user_id,
+        "type": "refresh",
+        "exp": now_utc() + timedelta(days=REFRESH_TTL_DAYS),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+
+def set_auth_cookies(resp: Response, access: str, refresh: str):
+    resp.set_cookie("access_token", access, httponly=True, secure=True, samesite="none",
+                    max_age=ACCESS_TTL_MIN * 60, path="/")
+    resp.set_cookie("refresh_token", refresh, httponly=True, secure=True, samesite="none",
+                    max_age=REFRESH_TTL_DAYS * 86400, path="/")
+
+
+def clear_auth_cookies(resp: Response):
+    resp.delete_cookie("access_token", path="/")
+    resp.delete_cookie("refresh_token", path="/")
+
+
+def slugify(text: str) -> str:
+    text = re.sub(r"[^a-zA-Z0-9\s-]", "", text).strip().lower()
+    return re.sub(r"\s+", "-", text)
+
+
+# ---------------------------------------------------------------------------
+# SMTP Email (MOCKED if SMTP_HOST not set — logs only)
+# ---------------------------------------------------------------------------
+
+def send_email(to_email: str, subject: str, html_body: str, text_body: Optional[str] = None) -> bool:
+    smtp_host = os.environ.get("SMTP_HOST", "")
+    smtp_port = int(os.environ.get("SMTP_PORT", "587") or 587)
+    smtp_user = os.environ.get("SMTP_USER", "")
+    smtp_pass = os.environ.get("SMTP_PASS", "")
+    smtp_from = os.environ.get("SMTP_FROM", "noreply@chandwebtech.com")
+
+    if not smtp_host or not smtp_user:
+        # MOCKED — log only
+        logger.info(f"[EMAIL MOCK] to={to_email} subject={subject}")
+        logger.info(f"[EMAIL MOCK] body_preview={(text_body or html_body)[:200]}")
+        return True
+
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = smtp_from
+        msg["To"] = to_email
+        if text_body:
+            msg.attach(MIMEText(text_body, "plain"))
+        msg.attach(MIMEText(html_body, "html"))
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as s:
+            s.starttls()
+            s.login(smtp_user, smtp_pass)
+            s.sendmail(smtp_from, [to_email], msg.as_string())
+        logger.info(f"[EMAIL SENT] to={to_email} subject={subject}")
+        return True
+    except Exception as e:
+        logger.error(f"[EMAIL ERROR] {e}")
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Auth Dependency
+# ---------------------------------------------------------------------------
+
+async def get_current_user(request: Request) -> dict:
+    token = request.cookies.get("access_token")
+    if not token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+        if payload.get("type") != "access":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        user = await db.users.find_one({"id": payload["sub"]})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        user.pop("_id", None)
+        user.pop("password_hash", None)
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+
+async def require_admin(user: dict = Depends(get_current_user)) -> dict:
+    if user.get("role") not in ("admin", "super_admin"):
+        raise HTTPException(status_code=403, detail="Admin only")
+    return user
+
+
+# ---------------------------------------------------------------------------
+# Pydantic Schemas
+# ---------------------------------------------------------------------------
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class LeadIn(BaseModel):
+    name: str
+    email: EmailStr
+    phone: Optional[str] = None
+    company: Optional[str] = None
+    country: Optional[str] = None
+    industry: Optional[str] = None
+    service: Optional[str] = None
+    budget: Optional[str] = None
+    message: str
+    form_type: Literal["contact", "quote", "consultation"] = "contact"
+    source_url: Optional[str] = None
+
+
+class ProjectIn(BaseModel):
+    name: str
+    industry: str
+    url: str
+    thumbnail: Optional[str] = None
+    screenshots: List[str] = []
+    description: str
+    features: List[str] = []
+    technologies: List[str] = []
+    is_published: bool = True
+
+
+class AppointmentIn(BaseModel):
+    name: str
+    email: EmailStr
+    phone: Optional[str] = None
+    company: Optional[str] = None
+    country: Optional[str] = None
+    timezone: str  # IANA tz e.g. "America/New_York"
+    slot_utc: datetime  # the slot start time in UTC
+    duration_min: int = 30
+    topic: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class InternshipApplicationIn(BaseModel):
+    name: str
+    email: EmailStr
+    phone: str
+    college: str
+    degree: str
+    year: str
+    domain: str
+    linkedin: Optional[str] = None
+    github: Optional[str] = None
+    resume_url: Optional[str] = None  # paste link for MVP
+    cover_note: Optional[str] = None
+
+
+class CertificateIn(BaseModel):
+    student_name: str
+    student_email: Optional[EmailStr] = None
+    domain: str
+    duration: str  # e.g. "8 weeks"
+    completion_date: str  # YYYY-MM-DD
+    grade: Optional[str] = None
+    certificate_url: Optional[str] = None
+
+
+class BlogPostIn(BaseModel):
+    title: str
+    slug: Optional[str] = None
+    category: str
+    excerpt: str
+    content: str  # markdown / html
+    cover_image: Optional[str] = None
+    tags: List[str] = []
+    is_published: bool = True
+
+
+class TestimonialIn(BaseModel):
+    name: str
+    role: Optional[str] = None
+    company: Optional[str] = None
+    avatar: Optional[str] = None
+    quote: str
+    rating: int = 5
+
+
+class TeamMemberIn(BaseModel):
+    name: str
+    role: str
+    bio: Optional[str] = None
+    avatar: Optional[str] = None
+    linkedin: Optional[str] = None
+    order: int = 0
+
+
+class VisitorIn(BaseModel):
+    session_id: str
+    page: str
+    project_id: Optional[str] = None
+    referrer: Optional[str] = None
+    utm_source: Optional[str] = None
+    utm_medium: Optional[str] = None
+    utm_campaign: Optional[str] = None
+    device: Optional[str] = None
+    browser: Optional[str] = None
+    os: Optional[str] = None
+    screen: Optional[str] = None
+    timezone: Optional[str] = None
+    language: Optional[str] = None
+
+
+class LeadStatusUpdate(BaseModel):
+    status: Literal["new", "contacted", "qualified", "won", "lost"]
+
+
+# ---------------------------------------------------------------------------
+# Auth Routes
+# ---------------------------------------------------------------------------
+
+@api.post("/auth/login")
+async def login(payload: LoginIn, request: Request):
+    email = payload.email.lower().strip()
+    ip = request.client.host if request.client else "unknown"
+    identifier = f"{ip}:{email}"
+
+    attempt = await db.login_attempts.find_one({"identifier": identifier})
+    if attempt and attempt.get("locked_until") and attempt["locked_until"] > now_utc().isoformat():
+        raise HTTPException(status_code=429, detail="Too many attempts. Try later.")
+
+    user = await db.users.find_one({"email": email})
+    if not user or not verify_password(payload.password, user["password_hash"]):
+        count = (attempt["count"] if attempt else 0) + 1
+        update = {"count": count, "last_attempt": now_utc().isoformat()}
+        if count >= 5:
+            update["locked_until"] = (now_utc() + timedelta(minutes=15)).isoformat()
+        await db.login_attempts.update_one({"identifier": identifier}, {"$set": update}, upsert=True)
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    await db.login_attempts.delete_one({"identifier": identifier})
+
+    access = create_access_token(user["id"], user["email"], user["role"])
+    refresh = create_refresh_token(user["id"])
+    resp = JSONResponse({
+        "user": {"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]},
+        "access_token": access,
+    })
+    set_auth_cookies(resp, access, refresh)
+    return resp
+
+
+@api.post("/auth/logout")
+async def logout():
+    resp = JSONResponse({"ok": True})
+    clear_auth_cookies(resp)
+    return resp
+
+
+@api.get("/auth/me")
+async def me(user: dict = Depends(get_current_user)):
+    return {"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]}
+
+
+@api.post("/auth/refresh")
+async def refresh_token(request: Request):
+    token = request.cookies.get("refresh_token")
+    if not token:
+        raise HTTPException(401, "No refresh token")
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+        if payload.get("type") != "refresh":
+            raise HTTPException(401, "Invalid token")
+        user = await db.users.find_one({"id": payload["sub"]})
+        if not user:
+            raise HTTPException(401, "User not found")
+        new_access = create_access_token(user["id"], user["email"], user["role"])
+        resp = JSONResponse({"access_token": new_access})
+        resp.set_cookie("access_token", new_access, httponly=True, secure=True, samesite="none",
+                        max_age=ACCESS_TTL_MIN * 60, path="/")
+        return resp
+    except jwt.InvalidTokenError:
+        raise HTTPException(401, "Invalid refresh token")
+
+
+# ---------------------------------------------------------------------------
+# Leads
+# ---------------------------------------------------------------------------
+
+@api.post("/leads")
+async def create_lead(payload: LeadIn, request: Request):
+    doc = payload.model_dump()
+    doc["id"] = new_id()
+    doc["status"] = "new"
+    doc["ip"] = request.client.host if request.client else None
+    doc["created_at"] = now_utc().isoformat()
+    await db.leads.insert_one(doc)
+
+    # Email to admin
+    send_email(
+        COMPANY_EMAIL,
+        f"New {payload.form_type} lead: {payload.name}",
+        f"<h3>New lead received</h3><p><b>Name:</b> {payload.name}<br/><b>Email:</b> {payload.email}<br/>"
+        f"<b>Phone:</b> {payload.phone or '-'}<br/><b>Company:</b> {payload.company or '-'}<br/>"
+        f"<b>Country:</b> {payload.country or '-'}<br/><b>Type:</b> {payload.form_type}<br/>"
+        f"<b>Message:</b><br/>{payload.message}</p>",
+    )
+    # Email to client
+    send_email(
+        payload.email,
+        f"We received your message — {COMPANY_NAME}",
+        f"<p>Hi {payload.name},</p><p>Thanks for reaching out to {COMPANY_NAME}. "
+        f"Our team will get back to you within 24 hours.</p><p>— Team Chand Web Tech</p>",
+    )
+    doc.pop("_id", None)
+    return {"ok": True, "lead": doc}
+
+
+@api.get("/admin/leads")
+async def list_leads(_: dict = Depends(require_admin), status_f: Optional[str] = Query(None, alias="status")):
+    q = {}
+    if status_f:
+        q["status"] = status_f
+    rows = await db.leads.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    return rows
+
+
+@api.patch("/admin/leads/{lead_id}")
+async def update_lead(lead_id: str, payload: LeadStatusUpdate, _: dict = Depends(require_admin)):
+    res = await db.leads.update_one({"id": lead_id}, {"$set": {"status": payload.status}})
+    if res.matched_count == 0:
+        raise HTTPException(404, "Lead not found")
+    return {"ok": True}
+
+
+@api.delete("/admin/leads/{lead_id}")
+async def delete_lead(lead_id: str, _: dict = Depends(require_admin)):
+    await db.leads.delete_one({"id": lead_id})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Projects
+# ---------------------------------------------------------------------------
+
+@api.get("/projects")
+async def public_projects(industry: Optional[str] = None):
+    q = {"is_published": True}
+    if industry:
+        q["industry"] = industry
+    rows = await db.projects.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
+    return rows
+
+
+@api.get("/projects/{project_id}")
+async def get_project(project_id: str):
+    p = await db.projects.find_one({"id": project_id}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Project not found")
+    return p
+
+
+@api.post("/admin/projects")
+async def create_project(payload: ProjectIn, _: dict = Depends(require_admin)):
+    doc = payload.model_dump()
+    doc["id"] = new_id()
+    doc["created_at"] = now_utc().isoformat()
+    doc["views"] = 0
+    doc["clicks"] = 0
+    await db.projects.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.put("/admin/projects/{project_id}")
+async def update_project(project_id: str, payload: ProjectIn, _: dict = Depends(require_admin)):
+    res = await db.projects.update_one({"id": project_id}, {"$set": payload.model_dump()})
+    if res.matched_count == 0:
+        raise HTTPException(404, "Project not found")
+    return {"ok": True}
+
+
+@api.delete("/admin/projects/{project_id}")
+async def delete_project(project_id: str, _: dict = Depends(require_admin)):
+    await db.projects.delete_one({"id": project_id})
+    return {"ok": True}
+
+
+@api.post("/projects/{project_id}/click")
+async def project_click(project_id: str):
+    await db.projects.update_one({"id": project_id}, {"$inc": {"clicks": 1}})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Appointments
+# ---------------------------------------------------------------------------
+
+WORK_START_HOUR = 9   # 9 AM company tz
+WORK_END_HOUR = 18    # 6 PM company tz
+COMPANY_TZ = ZoneInfo("America/New_York")
+SLOT_MIN = 30
+
+
+def _build_day_slots(day: date) -> List[datetime]:
+    """All possible slot starts on `day` in company tz, returned as UTC datetimes."""
+    slots = []
+    cursor = datetime.combine(day, dtime(WORK_START_HOUR, 0), tzinfo=COMPANY_TZ)
+    end = datetime.combine(day, dtime(WORK_END_HOUR, 0), tzinfo=COMPANY_TZ)
+    while cursor < end:
+        slots.append(cursor.astimezone(timezone.utc))
+        cursor += timedelta(minutes=SLOT_MIN)
+    return slots
+
+
+@api.get("/appointments/slots")
+async def available_slots(day: str = Query(..., description="YYYY-MM-DD in company tz")):
+    try:
+        target = date.fromisoformat(day)
+    except Exception:
+        raise HTTPException(400, "Invalid date format")
+    # Only allow next-day or later
+    today_company = datetime.now(COMPANY_TZ).date()
+    if target <= today_company:
+        return {"day": day, "slots": []}
+
+    all_slots = _build_day_slots(target)
+    booked = await db.appointments.find(
+        {"slot_utc": {"$gte": all_slots[0].isoformat() if all_slots else "",
+                      "$lt": (all_slots[-1] + timedelta(minutes=SLOT_MIN)).isoformat() if all_slots else ""},
+         "status": {"$ne": "cancelled"}},
+        {"_id": 0, "slot_utc": 1},
+    ).to_list(500)
+    booked_set = {b["slot_utc"] for b in booked}
+    free = [s.isoformat() for s in all_slots if s.isoformat() not in booked_set]
+    return {"day": day, "slots": free, "duration_min": SLOT_MIN}
+
+
+@api.post("/appointments")
+async def book_appointment(payload: AppointmentIn):
+    slot_iso = payload.slot_utc.astimezone(timezone.utc).isoformat()
+    # Prevent double booking
+    existing = await db.appointments.find_one({"slot_utc": slot_iso, "status": {"$ne": "cancelled"}})
+    if existing:
+        raise HTTPException(409, "Slot already booked. Please pick another.")
+
+    doc = payload.model_dump()
+    doc["id"] = new_id()
+    doc["slot_utc"] = slot_iso
+    doc["status"] = "confirmed"
+    doc["meeting_link"] = f"https://meet.chandwebtech.com/{new_id()[:10]}"  # mock
+    doc["created_at"] = now_utc().isoformat()
+    await db.appointments.insert_one(doc)
+
+    # Display time in client's timezone
+    try:
+        client_tz = ZoneInfo(payload.timezone)
+    except Exception:
+        client_tz = timezone.utc
+    local_time = payload.slot_utc.astimezone(client_tz).strftime("%A, %b %d, %Y · %I:%M %p %Z")
+
+    # Email to client
+    send_email(
+        payload.email,
+        f"Your consultation is confirmed — {COMPANY_NAME}",
+        f"<h2>Booking Confirmed</h2><p>Hi {payload.name},</p>"
+        f"<p>Your free consultation is scheduled for <b>{local_time}</b>.</p>"
+        f"<p><b>Meeting Link:</b> <a href='{doc['meeting_link']}'>{doc['meeting_link']}</a></p>"
+        f"<p>You will receive reminders 24 hours and 1 hour before the meeting.</p>",
+    )
+    # Email to admin
+    send_email(
+        COMPANY_EMAIL,
+        f"New Booking — {payload.name} ({payload.country or '-'})",
+        f"<p><b>Name:</b> {payload.name}<br/><b>Email:</b> {payload.email}<br/>"
+        f"<b>Country:</b> {payload.country or '-'}<br/><b>Company:</b> {payload.company or '-'}<br/>"
+        f"<b>Time:</b> {local_time}<br/><b>Topic:</b> {payload.topic or '-'}<br/>"
+        f"<b>Meeting Link:</b> {doc['meeting_link']}</p>",
+    )
+    doc.pop("_id", None)
+    return {"ok": True, "appointment": doc, "display_time": local_time}
+
+
+@api.get("/admin/appointments")
+async def list_appointments(_: dict = Depends(require_admin)):
+    rows = await db.appointments.find({}, {"_id": 0}).sort("slot_utc", -1).to_list(2000)
+    return rows
+
+
+@api.delete("/admin/appointments/{aid}")
+async def cancel_appointment(aid: str, _: dict = Depends(require_admin)):
+    await db.appointments.update_one({"id": aid}, {"$set": {"status": "cancelled"}})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Internship Applications
+# ---------------------------------------------------------------------------
+
+@api.post("/internships/apply")
+async def apply_internship(payload: InternshipApplicationIn):
+    app_id = "CWT-INT-" + datetime.now(timezone.utc).strftime("%y%m") + "-" + new_id()[:6].upper()
+    doc = payload.model_dump()
+    doc["id"] = new_id()
+    doc["application_id"] = app_id
+    doc["status"] = "pending"
+    doc["created_at"] = now_utc().isoformat()
+    await db.internship_applications.insert_one(doc)
+
+    send_email(
+        payload.email,
+        f"Application Received — {payload.domain} Internship",
+        f"<h2>Welcome, {payload.name}!</h2>"
+        f"<p>Your application for the <b>{payload.domain}</b> internship has been received.</p>"
+        f"<p><b>Application ID:</b> {app_id}</p>"
+        f"<p>Next steps:</p><ul>"
+        f"<li>Join our WhatsApp group: <a href='https://chat.whatsapp.com/chand-interns'>Chand Interns</a></li>"
+        f"<li>You will receive the internship guidelines & onboarding instructions soon.</li>"
+        f"</ul><p>— Chand Web Tech</p>",
+    )
+    send_email(
+        COMPANY_EMAIL,
+        f"New Internship Application — {payload.name} ({payload.domain})",
+        f"<p><b>Application ID:</b> {app_id}<br/>"
+        f"<b>Name:</b> {payload.name}<br/><b>Email:</b> {payload.email}<br/>"
+        f"<b>Phone:</b> {payload.phone}<br/><b>College:</b> {payload.college}<br/>"
+        f"<b>Degree:</b> {payload.degree} ({payload.year})<br/><b>Domain:</b> {payload.domain}<br/>"
+        f"<b>LinkedIn:</b> {payload.linkedin or '-'}<br/><b>GitHub:</b> {payload.github or '-'}<br/>"
+        f"<b>Resume:</b> {payload.resume_url or '-'}</p>",
+    )
+    doc.pop("_id", None)
+    return {"ok": True, "application_id": app_id, "application": doc}
+
+
+@api.get("/admin/internships")
+async def list_internships(_: dict = Depends(require_admin)):
+    rows = await db.internship_applications.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    return rows
+
+
+@api.patch("/admin/internships/{aid}")
+async def update_internship(aid: str, body: dict, _: dict = Depends(require_admin)):
+    allowed = {k: v for k, v in body.items() if k in ("status",)}
+    if not allowed:
+        raise HTTPException(400, "No valid fields")
+    await db.internship_applications.update_one({"id": aid}, {"$set": allowed})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Certificates
+# ---------------------------------------------------------------------------
+
+@api.get("/certificates/verify")
+async def verify_certificate(cert_id: Optional[str] = None, name: Optional[str] = None):
+    if not cert_id and not name:
+        raise HTTPException(400, "Provide cert_id or name")
+    q = {}
+    if cert_id:
+        q["certificate_id"] = cert_id.upper().strip()
+    if name:
+        q["student_name"] = {"$regex": re.escape(name.strip()), "$options": "i"}
+    cert = await db.certificates.find_one(q, {"_id": 0})
+    if not cert:
+        return {"verified": False}
+    return {"verified": True, "certificate": cert}
+
+
+@api.post("/admin/certificates")
+async def create_certificate(payload: CertificateIn, _: dict = Depends(require_admin)):
+    # Generate a CWT2026-001 style ID
+    year = datetime.now(timezone.utc).strftime("%Y")
+    count = await db.certificates.count_documents({}) + 1
+    cert_id = f"CWT{year}-{count:04d}"
+    doc = payload.model_dump()
+    doc["id"] = new_id()
+    doc["certificate_id"] = cert_id
+    doc["issue_date"] = now_utc().date().isoformat()
+    doc["created_at"] = now_utc().isoformat()
+    await db.certificates.insert_one(doc)
+
+    if payload.student_email:
+        send_email(
+            payload.student_email,
+            f"Your Certificate is Ready — {COMPANY_NAME}",
+            f"<h2>Congratulations, {payload.student_name}!</h2>"
+            f"<p>Your internship completion certificate for <b>{payload.domain}</b> is now available.</p>"
+            f"<p><b>Certificate ID:</b> {cert_id}</p>"
+            f"<p>Verify anytime at our public portal.</p>",
+        )
+    doc.pop("_id", None)
+    return doc
+
+
+@api.get("/admin/certificates")
+async def list_certificates(_: dict = Depends(require_admin)):
+    rows = await db.certificates.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    return rows
+
+
+@api.delete("/admin/certificates/{cid}")
+async def delete_certificate(cid: str, _: dict = Depends(require_admin)):
+    await db.certificates.delete_one({"id": cid})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Blog
+# ---------------------------------------------------------------------------
+
+@api.get("/blog")
+async def list_blog(category: Optional[str] = None):
+    q = {"is_published": True}
+    if category:
+        q["category"] = category
+    rows = await db.blog_posts.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
+    return rows
+
+
+@api.get("/blog/{slug}")
+async def get_post(slug: str):
+    p = await db.blog_posts.find_one({"slug": slug}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Post not found")
+    return p
+
+
+@api.post("/admin/blog")
+async def create_post(payload: BlogPostIn, _: dict = Depends(require_admin)):
+    doc = payload.model_dump()
+    doc["id"] = new_id()
+    doc["slug"] = doc["slug"] or slugify(doc["title"])
+    doc["created_at"] = now_utc().isoformat()
+    await db.blog_posts.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.put("/admin/blog/{post_id}")
+async def update_post(post_id: str, payload: BlogPostIn, _: dict = Depends(require_admin)):
+    data = payload.model_dump()
+    if not data["slug"]:
+        data["slug"] = slugify(data["title"])
+    res = await db.blog_posts.update_one({"id": post_id}, {"$set": data})
+    if res.matched_count == 0:
+        raise HTTPException(404, "Not found")
+    return {"ok": True}
+
+
+@api.delete("/admin/blog/{post_id}")
+async def delete_post(post_id: str, _: dict = Depends(require_admin)):
+    await db.blog_posts.delete_one({"id": post_id})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Testimonials & Team
+# ---------------------------------------------------------------------------
+
+@api.get("/testimonials")
+async def list_testimonials():
+    rows = await db.testimonials.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    return rows
+
+
+@api.post("/admin/testimonials")
+async def create_testimonial(payload: TestimonialIn, _: dict = Depends(require_admin)):
+    doc = payload.model_dump()
+    doc["id"] = new_id()
+    doc["created_at"] = now_utc().isoformat()
+    await db.testimonials.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.delete("/admin/testimonials/{tid}")
+async def delete_testimonial(tid: str, _: dict = Depends(require_admin)):
+    await db.testimonials.delete_one({"id": tid})
+    return {"ok": True}
+
+
+@api.get("/team")
+async def list_team():
+    rows = await db.team.find({}, {"_id": 0}).sort("order", 1).to_list(100)
+    return rows
+
+
+@api.post("/admin/team")
+async def create_team(payload: TeamMemberIn, _: dict = Depends(require_admin)):
+    doc = payload.model_dump()
+    doc["id"] = new_id()
+    doc["created_at"] = now_utc().isoformat()
+    await db.team.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.delete("/admin/team/{tid}")
+async def delete_team(tid: str, _: dict = Depends(require_admin)):
+    await db.team.delete_one({"id": tid})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Visitor Tracking & Analytics
+# ---------------------------------------------------------------------------
+
+def _parse_geo(ip: str) -> dict:
+    # In MVP we won't call external geoip service. Return placeholder.
+    return {"country": None, "state": None, "city": None}
+
+
+@api.post("/visitors/track")
+async def track_visitor(payload: VisitorIn, request: Request):
+    ip = request.client.host if request.client else "0.0.0.0"
+    geo = _parse_geo(ip)
+    doc = payload.model_dump()
+    doc["id"] = new_id()
+    doc["ip"] = ip
+    doc.update(geo)
+    doc["user_agent"] = request.headers.get("user-agent", "")
+    doc["created_at"] = now_utc().isoformat()
+    await db.visitors.insert_one(doc)
+    if payload.project_id:
+        await db.projects.update_one({"id": payload.project_id}, {"$inc": {"views": 1}})
+    return {"ok": True}
+
+
+@api.get("/admin/analytics")
+async def analytics(_: dict = Depends(require_admin)):
+    total = await db.visitors.count_documents({})
+    usa = await db.visitors.count_documents({"country": "US"})
+    sessions = await db.visitors.aggregate([
+        {"$group": {"_id": "$session_id", "count": {"$sum": 1}}},
+    ]).to_list(10000)
+    unique = len(sessions)
+    returning = sum(1 for s in sessions if s["count"] > 1)
+
+    top_pages_cursor = db.visitors.aggregate([
+        {"$group": {"_id": "$page", "count": {"$sum": 1}}},
+        {"$sort": {"count": -1}},
+        {"$limit": 10},
+    ])
+    top_pages = [{"page": r["_id"], "count": r["count"]} async for r in top_pages_cursor]
+
+    leads_count = await db.leads.count_documents({})
+    conversion = round((leads_count / total * 100), 2) if total else 0
+
+    last_7 = []
+    today = datetime.now(timezone.utc).date()
+    for i in range(6, -1, -1):
+        d = today - timedelta(days=i)
+        start = datetime.combine(d, dtime.min, tzinfo=timezone.utc).isoformat()
+        end = datetime.combine(d, dtime.max, tzinfo=timezone.utc).isoformat()
+        c = await db.visitors.count_documents({"created_at": {"$gte": start, "$lte": end}})
+        last_7.append({"date": d.isoformat(), "visits": c})
+
+    return {
+        "total_visitors": total,
+        "unique_visitors": unique,
+        "returning_visitors": returning,
+        "usa_visitors": usa,
+        "leads_count": leads_count,
+        "conversion_rate": conversion,
+        "top_pages": top_pages,
+        "last_7_days": last_7,
+    }
+
+
+@api.get("/admin/stats")
+async def admin_stats(_: dict = Depends(require_admin)):
+    leads = await db.leads.count_documents({})
+    new_leads = await db.leads.count_documents({"status": "new"})
+    appointments = await db.appointments.count_documents({"status": {"$ne": "cancelled"}})
+    upcoming = await db.appointments.count_documents({
+        "slot_utc": {"$gte": now_utc().isoformat()},
+        "status": {"$ne": "cancelled"},
+    })
+    interns = await db.internship_applications.count_documents({})
+    pending_interns = await db.internship_applications.count_documents({"status": "pending"})
+    projects = await db.projects.count_documents({})
+    certs = await db.certificates.count_documents({})
+    posts = await db.blog_posts.count_documents({})
+    visitors = await db.visitors.count_documents({})
+    return {
+        "leads": leads, "new_leads": new_leads,
+        "appointments": appointments, "upcoming_appointments": upcoming,
+        "internships": interns, "pending_internships": pending_interns,
+        "projects": projects, "certificates": certs, "blog_posts": posts,
+        "visitors": visitors,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Health
+# ---------------------------------------------------------------------------
+
+@api.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"service": "Chand Web Tech API", "ok": True}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+# ---------------------------------------------------------------------------
+# Startup
+# ---------------------------------------------------------------------------
 
-# Include the router in the main app
-app.include_router(api_router)
+async def seed_admin():
+    admin_email = os.environ["ADMIN_EMAIL"].lower()
+    admin_pass = os.environ["ADMIN_PASSWORD"]
+    admin_name = os.environ.get("ADMIN_NAME", "Admin")
+    existing = await db.users.find_one({"email": admin_email})
+    if not existing:
+        await db.users.insert_one({
+            "id": new_id(),
+            "email": admin_email,
+            "name": admin_name,
+            "role": "super_admin",
+            "password_hash": hash_password(admin_pass),
+            "created_at": now_utc().isoformat(),
+        })
+        logger.info(f"Seeded admin: {admin_email}")
+    elif not verify_password(admin_pass, existing["password_hash"]):
+        await db.users.update_one(
+            {"email": admin_email},
+            {"$set": {"password_hash": hash_password(admin_pass)}},
+        )
+        logger.info(f"Updated admin password: {admin_email}")
+
+
+async def seed_demo_content():
+    if await db.testimonials.count_documents({}) == 0:
+        await db.testimonials.insert_many([
+            {"id": new_id(), "name": "Dr. Emily Watson", "role": "Owner", "company": "Watson Dental, NYC",
+             "quote": "Chand Web Tech rebuilt our clinic site & booking flow. New patient inquiries jumped 3x in 2 months.",
+             "rating": 5, "avatar": None, "created_at": now_utc().isoformat()},
+            {"id": new_id(), "name": "Carlos Mendes", "role": "Founder", "company": "Mendes Auto, Miami",
+             "quote": "Pixel-perfect, fast, and ranks on Google. Exactly what we needed.",
+             "rating": 5, "avatar": None, "created_at": now_utc().isoformat()},
+            {"id": new_id(), "name": "Priya Shah", "role": "Manager", "company": "Bloom Spa, Austin",
+             "quote": "The team understood our salon brand instantly. Booking system is flawless.",
+             "rating": 5, "avatar": None, "created_at": now_utc().isoformat()},
+        ])
+    if await db.projects.count_documents({}) == 0:
+        await db.projects.insert_many([
+            {"id": new_id(), "name": "Watson Dental Clinic", "industry": "Dental Clinic",
+             "url": "https://example.com/watson", "thumbnail": "https://images.unsplash.com/photo-1629909613654-28e377c37b09?w=800",
+             "screenshots": [], "description": "End-to-end clinic site with patient booking and intake forms.",
+             "features": ["Online Booking", "Patient Intake", "Insurance Forms"],
+             "technologies": ["React", "FastAPI", "MongoDB"], "is_published": True,
+             "views": 0, "clicks": 0, "created_at": now_utc().isoformat()},
+            {"id": new_id(), "name": "Bloom Beauty Spa", "industry": "Spa",
+             "url": "https://example.com/bloom", "thumbnail": "https://images.unsplash.com/photo-1556761175-4b46a572b786?w=800",
+             "screenshots": [], "description": "Spa booking platform with multi-staff calendar.",
+             "features": ["Calendar Sync", "Staff Schedules", "Gift Cards"],
+             "technologies": ["Next.js", "Stripe", "Postgres"], "is_published": True,
+             "views": 0, "clicks": 0, "created_at": now_utc().isoformat()},
+            {"id": new_id(), "name": "Mendes Auto Group", "industry": "Automotive",
+             "url": "https://example.com/mendes", "thumbnail": "https://images.unsplash.com/photo-1497366811353-6870744d04b2?w=800",
+             "screenshots": [], "description": "Auto dealership site with inventory & test-drive booking.",
+             "features": ["Inventory Sync", "Test Drive Booking", "Finance Calculator"],
+             "technologies": ["React", "Node", "MongoDB"], "is_published": True,
+             "views": 0, "clicks": 0, "created_at": now_utc().isoformat()},
+        ])
+    if await db.blog_posts.count_documents({}) == 0:
+        await db.blog_posts.insert_one({
+            "id": new_id(),
+            "title": "Why Your USA Clinic Needs Online Booking in 2026",
+            "slug": "usa-clinic-online-booking-2026",
+            "category": "Business Growth",
+            "excerpt": "Clinics that adopt 24/7 booking see 2-3x more first-time patients. Here's why.",
+            "content": "<p>Most patients now expect to book online, day or night. If your front desk is the only path in, you're losing leads.</p><p>Modern booking systems integrate calendars, send reminders, and reduce no-shows by up to 40%.</p>",
+            "cover_image": "https://images.unsplash.com/photo-1629909613654-28e377c37b09?w=1200",
+            "tags": ["clinics", "booking", "growth"],
+            "is_published": True,
+            "created_at": now_utc().isoformat(),
+        })
+
+
+@app.on_event("startup")
+async def on_start():
+    await db.users.create_index("email", unique=True)
+    await db.leads.create_index("created_at")
+    await db.projects.create_index("industry")
+    await db.appointments.create_index("slot_utc")
+    await db.certificates.create_index("certificate_id", unique=True)
+    await db.blog_posts.create_index("slug", unique=True)
+    await db.visitors.create_index("created_at")
+    await seed_admin()
+    await seed_demo_content()
+
+
+# Mount router & middleware
+app.include_router(api)
+
+frontend_url = os.environ.get("FRONTEND_URL", "")
+origins = ["*"]
+if frontend_url:
+    origins = [frontend_url]
 
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=origins,
     allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("shutdown")
-async def shutdown_db_client():
+async def on_stop():
     client.close()

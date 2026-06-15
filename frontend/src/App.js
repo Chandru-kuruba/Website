@@ -1,55 +1,83 @@
-import { useEffect } from "react";
 import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
-import { HOME } from "@/constants/testIds";
+import "@/index.css";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { Toaster } from "sonner";
+import { AuthProvider } from "@/lib/auth";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
+import PublicLayout from "@/components/layout/PublicLayout";
+import AdminLayout from "@/components/layout/AdminLayout";
+import ProtectedRoute from "@/components/ProtectedRoute";
 
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
-    }
-  };
+import Home from "@/pages/public/Home";
+import Services from "@/pages/public/Services";
+import Projects from "@/pages/public/Projects";
+import ProjectDetail from "@/pages/public/ProjectDetail";
+import Contact from "@/pages/public/Contact";
+import Appointment from "@/pages/public/Appointment";
+import Internships from "@/pages/public/Internships";
+import VerifyCertificate from "@/pages/public/VerifyCertificate";
+import Blog from "@/pages/public/Blog";
+import BlogPost from "@/pages/public/BlogPost";
+import About from "@/pages/public/About";
 
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
-
-  return (
-    <div>
-      <header className="App-header">
-        <a
-          data-testid={HOME.emergentLink}
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
+import AdminLogin from "@/pages/admin/Login";
+import Dashboard from "@/pages/admin/Dashboard";
+import AdminLeads from "@/pages/admin/AdminLeads";
+import AdminAppointments from "@/pages/admin/AdminAppointments";
+import AdminInternships from "@/pages/admin/AdminInternships";
+import AdminCertificates from "@/pages/admin/AdminCertificates";
+import AdminProjects from "@/pages/admin/AdminProjects";
+import AdminBlog from "@/pages/admin/AdminBlog";
+import AdminTestimonials from "@/pages/admin/AdminTestimonials";
+import AdminTeam from "@/pages/admin/AdminTeam";
+import AdminAnalytics from "@/pages/admin/AdminAnalytics";
 
 function App() {
   return (
-    <div className="App">
+    <AuthProvider>
       <BrowserRouter>
+        <Toaster richColors position="top-right" />
         <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
+          <Route element={<PublicLayout />}>
+            <Route path="/" element={<Home />} />
+            <Route path="/services" element={<Services />} />
+            <Route path="/services/:industry" element={<Services />} />
+            <Route path="/projects" element={<Projects />} />
+            <Route path="/projects/:id" element={<ProjectDetail />} />
+            <Route path="/about" element={<About />} />
+            <Route path="/contact" element={<Contact />} />
+            <Route path="/appointment" element={<Appointment />} />
+            <Route path="/internships" element={<Internships />} />
+            <Route path="/verify-certificate" element={<VerifyCertificate />} />
+            <Route path="/blog" element={<Blog />} />
+            <Route path="/blog/:slug" element={<BlogPost />} />
           </Route>
+
+          <Route path="/admin/login" element={<AdminLogin />} />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute>
+                <AdminLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Dashboard />} />
+            <Route path="leads" element={<AdminLeads />} />
+            <Route path="appointments" element={<AdminAppointments />} />
+            <Route path="internships" element={<AdminInternships />} />
+            <Route path="certificates" element={<AdminCertificates />} />
+            <Route path="projects" element={<AdminProjects />} />
+            <Route path="blog" element={<AdminBlog />} />
+            <Route path="testimonials" element={<AdminTestimonials />} />
+            <Route path="team" element={<AdminTeam />} />
+            <Route path="analytics" element={<AdminAnalytics />} />
+          </Route>
+
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
-    </div>
+    </AuthProvider>
   );
 }
 
