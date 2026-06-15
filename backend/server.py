@@ -841,15 +841,21 @@ async def google_disconnect(_: dict = Depends(require_admin)):
 async def google_oauth_start(_: dict = Depends(require_admin)):
     if not (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI):
         raise HTTPException(400, "Google OAuth is not configured on the server.")
-    flow = Flow.from_client_config(_google_client_config(), scopes=GOOGLE_SCOPES, redirect_uri=GOOGLE_REDIRECT_URI)
     state = secrets.token_urlsafe(24)
     await db.google_oauth_states.insert_one({"state": state, "created_at": now_utc().isoformat()})
-    auth_url, _ = flow.authorization_url(
-        access_type="offline",
-        include_granted_scopes="true",
-        prompt="consent",
-        state=state,
-    )
+    # Build auth URL manually (no PKCE — we're a confidential web client with client_secret)
+    from urllib.parse import urlencode
+    params = {
+        "client_id": GOOGLE_CLIENT_ID,
+        "redirect_uri": GOOGLE_REDIRECT_URI,
+        "response_type": "code",
+        "scope": " ".join(GOOGLE_SCOPES),
+        "access_type": "offline",
+        "include_granted_scopes": "true",
+        "prompt": "consent",
+        "state": state,
+    }
+    auth_url = "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params)
     return {"authorization_url": auth_url}
 
 
