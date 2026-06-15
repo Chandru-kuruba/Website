@@ -1,0 +1,105 @@
+{
+  "theme": "light",
+  "archetype": "Archetype 4 (Swiss & High-Contrast)",
+  "vibe": "Objective, rigid, functional, high-performance, and globally credible. Not generic SaaS.",
+  "colors": {
+    "background_light": "#FAFAFA",
+    "background_dark": "#0A0A0A",
+    "surface_light": "#FFFFFF",
+    "surface_dark": "#111827",
+    "primary": "#002FA7",
+    "primary_hover": "#00227A",
+    "accent": "#E53935",
+    "text_main_light": "#111827",
+    "text_muted_light": "#4B5563",
+    "text_main_dark": "#FFFFFF",
+    "text_muted_dark": "#9CA3AF",
+    "border_light": "#E5E7EB",
+    "border_dark": "#374151"
+  },
+  "typography": {
+    "fonts": {
+      "headings": "Cabinet Grotesk, sans-serif",
+      "body": "IBM Plex Sans, sans-serif",
+      "mono": "JetBrains Mono, monospace"
+    },
+    "scale": {
+      "h1": "text-5xl sm:text-6xl tracking-tight font-bold",
+      "h2": "text-3xl sm:text-4xl tracking-tight font-bold",
+      "h3": "text-2xl sm:text-3xl tracking-tight font-semibold",
+      "h4": "text-xl sm:text-2xl font-semibold",
+      "body_large": "text-lg leading-relaxed",
+      "body": "text-base leading-relaxed",
+      "small": "text-sm tracking-wide",
+      "overline": "text-xs uppercase tracking-[0.2em] font-semibold text-primary"
+    },
+    "instructions": "Avoid Inter/Roboto. Enforce strict line heights (leading-none for headings, leading-relaxed for body). Use Google Fonts or Fontsource to import Cabinet Grotesk and IBM Plex Sans."
+  },
+  "spacing_and_layout": {
+    "container_padding": "px-6 md:px-12 lg:px-24 py-12 md:py-24",
+    "section_gap": "gap-16 md:gap-32",
+    "marketing_grid": "grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12",
+    "dashboard_grid": "grid grid-cols-1 md:grid-cols-4 gap-4",
+    "radii": {
+      "cards": "rounded-sm",
+      "buttons": "rounded-none",
+      "inputs": "rounded-sm"
+    },
+    "instructions": "Generous spacing for marketing pages. 'Control Room' tight spacing for Admin Dashboard. Use optical alignment."
+  },
+  "components": {
+    "buttons": "Sharp corners (rounded-none). High contrast. Primary uses International Klein Blue (#002FA7). Hover state must have text color explicitly set.",
+    "cards": "Cardless or flat background with 1px border. No soft shadows. Use sharp 1px border (#E5E7EB) with 'rounded-sm'.",
+    "inputs": "Shadcn components heavily customized to match the Swiss aesthetic. Sharp borders, high contrast focus rings (focus:ring-2 focus:ring-primary focus:ring-offset-1).",
+    "glassmorphism": "Used strictly for sticky headers: backdrop-blur-xl bg-white/80, 1px bottom border border-border/40."
+  },
+  "page_specific_guidelines": {
+    "landing_page": "High visual impact. Overlapping elements. Use 'Tetris' bento grid for Services (16 industries). Asymmetry is encouraged. Hero must have strong typography and clear CTAs.",
+    "admin_dashboard": "Dark mode preferred or high-contrast Light mode. Dense layout, role-based KPIs at top, strict grid hierarchy. Use Shadcn tables without bloated paddings.",
+    "appointment_booking": "Timezone-aware calendar. Clean, sterile, and functional interface. Do not clutter. Calendar should use flat UI.",
+    "certificate_verification": "Clean card with a prominent Search/ID input. QR code should sit in a designated sharp-edged container.",
+    "internship_portal": "30+ domain cards using a dense bento or tight CSS grid. Filter chips should look like terminal/mono tags."
+  },
+  "image_urls": [
+    {
+      "url": "https://images.unsplash.com/photo-1497366811353-6870744d04b2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzF8MHwxfHNlYXJjaHwxfHxtb2Rlcm4lMjB0ZWNoJTIwb2ZmaWNlfGVufDB8fHx8MTc4MTUyNzI3MXww&ixlib=rb-4.1.0&q=85",
+      "description": "modern tech office for landing page hero or about section",
+      "category": "hero"
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1556761175-4b46a572b786?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzF8MHwxfHNlYXJjaHw0fHxtb2Rlcm4lMjB0ZWNoJTIwb2ZmaWNlfGVufDB8fHx8MTc4MTUyNzI3MXww&ixlib=rb-4.1.0&q=85",
+      "description": "Tech professionals working, for services or team section",
+      "category": "team_or_services"
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1629909613654-28e377c37b09?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1ODF8MHwxfHNlYXJjaHwxfHxkZW50aXN0JTIwY2xpbmljJTIwbW9kZXJufGVufDB8fHx8MTc4MTUyNzI3MXww&ixlib=rb-4.1.0&q=85",
+      "description": "Modern dentist clinic for specific industry service card",
+      "category": "service_dentist"
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MTJ8MHwxfHNlYXJjaHwxfHx5b3VuZyUyMHByb2Zlc3Npb25hbCUyMHN0dWRlbnR8ZW58MHx8fHwxNzgxNTI3MjcxfDA&ixlib=rb-4.1.0&q=85",
+      "description": "Young professional student for internship portal",
+      "category": "internship_portal"
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1544168190-79c17527004f?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MTJ8MHwxfHNlYXJjaHwyfHx5b3VuZyUyMHByb2Zlc3Npb25hbCUyMHN0dWRlbnR8ZW58MHx8fHwxNzgxNTI3MjcxfDA&ixlib=rb-4.1.0&q=85",
+      "description": "Professional team member",
+      "category": "testimonials_or_team"
+    }
+  ],
+  "icons": {
+    "library": "lucide-react",
+    "instructions": "Use lucide-react. Keep stroke widths consistent (1.5px to 2px). Do not use solid icons unless required by state."
+  },
+  "testing": {
+    "attributes": "All interactive and key informational elements MUST include a `data-testid` attribute. Convention: kebab-case, role-based. e.g., data-testid='hero-cta-button', data-testid='appointment-submit-btn'."
+  },
+  "instructions_to_main_agent": [
+    "Do NOT use placeholder text or dummy image URLs. Only use the provided image URLs.",
+    "Do NOT build Shadcn logic from scratch (e.g., datepicker, dialog). Install them and heavily customize.",
+    "Always wrap interactive elements in testing attributes.",
+    "For marketing grids, use pure HTML/Tailwind over rigid components.",
+    "The admin dashboard should NOT feel like the marketing page; it must be dense, high-contrast, and utilize 'Control Room' grid strategies.",
+    "Add hover animations with specific transition properties (e.g., transition-colors duration-200), not 'transition-all'."
+  ]
+}
