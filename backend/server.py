@@ -111,12 +111,15 @@ def slugify(text: str) -> str:
 # SMTP Email (MOCKED if SMTP_HOST not set — logs only)
 # ---------------------------------------------------------------------------
 
+import threading
+
 def send_email(to_email: str, subject: str, html_body: str, text_body: Optional[str] = None) -> bool:
     smtp_host = os.environ.get("SMTP_HOST", "")
     smtp_port = int(os.environ.get("SMTP_PORT", "587") or 587)
     smtp_user = os.environ.get("SMTP_USER", "")
     smtp_pass = os.environ.get("SMTP_PASS", "")
     smtp_from = os.environ.get("SMTP_FROM", "noreply@chandwebtech.com")
+    use_ssl = os.environ.get("SMTP_USE_SSL", "false").lower() in ("1", "true", "yes")
 
     if not smtp_host or not smtp_user:
         # MOCKED — log only
@@ -127,20 +130,37 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: Optional[
     try:
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject
-        msg["From"] = smtp_from
+        msg["From"] = f"{COMPANY_NAME} <{smtp_from}>"
         msg["To"] = to_email
         if text_body:
             msg.attach(MIMEText(text_body, "plain"))
         msg.attach(MIMEText(html_body, "html"))
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as s:
-            s.starttls()
-            s.login(smtp_user, smtp_pass)
-            s.sendmail(smtp_from, [to_email], msg.as_string())
+
+        if use_ssl:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as s:
+                s.login(smtp_user, smtp_pass)
+                s.sendmail(smtp_from, [to_email], msg.as_string())
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as s:
+                s.ehlo()
+                s.starttls()
+                s.ehlo()
+                s.login(smtp_user, smtp_pass)
+                s.sendmail(smtp_from, [to_email], msg.as_string())
         logger.info(f"[EMAIL SENT] to={to_email} subject={subject}")
         return True
     except Exception as e:
-        logger.error(f"[EMAIL ERROR] {e}")
+        logger.error(f"[EMAIL ERROR] to={to_email} :: {e}")
         return False
+
+
+def send_email_async(to_email: str, subject: str, html_body: str, text_body: Optional[str] = None) -> None:
+    """Fire-and-forget email send so HTTP responses aren't blocked by SMTP."""
+    threading.Thread(
+        target=send_email,
+        args=(to_email, subject, html_body, text_body),
+        daemon=True,
+    ).start()
 
 
 # ---------------------------------------------------------------------------
@@ -380,7 +400,7 @@ async def create_lead(payload: LeadIn, request: Request):
     await db.leads.insert_one(doc)
 
     # Email to admin
-    send_email(
+    send_email_async(
         COMPANY_EMAIL,
         f"New {payload.form_type} lead: {payload.name}",
         f"<h3>New lead received</h3><p><b>Name:</b> {payload.name}<br/><b>Email:</b> {payload.email}<br/>"
@@ -389,7 +409,7 @@ async def create_lead(payload: LeadIn, request: Request):
         f"<b>Message:</b><br/>{payload.message}</p>",
     )
     # Email to client
-    send_email(
+    send_email_async(
         payload.email,
         f"We received your message — {COMPANY_NAME}",
         f"<p>Hi {payload.name},</p><p>Thanks for reaching out to {COMPANY_NAME}. "
@@ -543,7 +563,7 @@ async def book_appointment(payload: AppointmentIn):
     local_time = payload.slot_utc.astimezone(client_tz).strftime("%A, %b %d, %Y · %I:%M %p %Z")
 
     # Email to client
-    send_email(
+    send_email_async(
         payload.email,
         f"Your consultation is confirmed — {COMPANY_NAME}",
         f"<h2>Booking Confirmed</h2><p>Hi {payload.name},</p>"
@@ -552,7 +572,7 @@ async def book_appointment(payload: AppointmentIn):
         f"<p>You will receive reminders 24 hours and 1 hour before the meeting.</p>",
     )
     # Email to admin
-    send_email(
+    send_email_async(
         COMPANY_EMAIL,
         f"New Booking — {payload.name} ({payload.country or '-'})",
         f"<p><b>Name:</b> {payload.name}<br/><b>Email:</b> {payload.email}<br/>"
@@ -590,7 +610,7 @@ async def apply_internship(payload: InternshipApplicationIn):
     doc["created_at"] = now_utc().isoformat()
     await db.internship_applications.insert_one(doc)
 
-    send_email(
+    send_email_async(
         payload.email,
         f"Application Received — {payload.domain} Internship",
         f"<h2>Welcome, {payload.name}!</h2>"
@@ -601,7 +621,7 @@ async def apply_internship(payload: InternshipApplicationIn):
         f"<li>You will receive the internship guidelines & onboarding instructions soon.</li>"
         f"</ul><p>— Chand Web Tech</p>",
     )
-    send_email(
+    send_email_async(
         COMPANY_EMAIL,
         f"New Internship Application — {payload.name} ({payload.domain})",
         f"<p><b>Application ID:</b> {app_id}<br/>"
@@ -663,7 +683,7 @@ async def create_certificate(payload: CertificateIn, _: dict = Depends(require_a
     await db.certificates.insert_one(doc)
 
     if payload.student_email:
-        send_email(
+        send_email_async(
             payload.student_email,
             f"Your Certificate is Ready — {COMPANY_NAME}",
             f"<h2>Congratulations, {payload.student_name}!</h2>"
