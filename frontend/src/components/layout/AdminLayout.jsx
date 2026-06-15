@@ -11,6 +11,7 @@ import {
   MessageSquareQuote,
   UsersRound,
   BarChart3,
+  Plug,
   LogOut,
 } from "lucide-react";
 
@@ -25,6 +26,7 @@ const ITEMS = [
   { to: "/admin/testimonials", label: "Testimonials", icon: MessageSquareQuote },
   { to: "/admin/team", label: "Team", icon: UsersRound },
   { to: "/admin/analytics", label: "Analytics", icon: BarChart3 },
+  { to: "/admin/integrations", label: "Integrations", icon: Plug },
 ];
 
 export default function AdminLayout() {

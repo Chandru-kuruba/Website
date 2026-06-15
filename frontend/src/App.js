@@ -31,6 +31,7 @@ import AdminBlog from "@/pages/admin/AdminBlog";
 import AdminTestimonials from "@/pages/admin/AdminTestimonials";
 import AdminTeam from "@/pages/admin/AdminTeam";
 import AdminAnalytics from "@/pages/admin/AdminAnalytics";
+import AdminIntegrations from "@/pages/admin/AdminIntegrations";
 
 function App() {
   return (
@@ -72,6 +73,7 @@ function App() {
             <Route path="testimonials" element={<AdminTestimonials />} />
             <Route path="team" element={<AdminTeam />} />
             <Route path="analytics" element={<AdminAnalytics />} />
+            <Route path="integrations" element={<AdminIntegrations />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />

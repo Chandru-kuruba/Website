@@ -19,12 +19,19 @@ from typing import List, Optional, Literal
 
 import jwt
 import bcrypt
+import requests as http_client
 from fastapi import FastAPI, APIRouter, Depends, HTTPException, Request, Response, Query, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 from zoneinfo import ZoneInfo
+
+# Google API
+from google.oauth2.credentials import Credentials as GoogleCredentials
+from google.auth.transport.requests import Request as GoogleAuthRequest
+from google_auth_oauthlib.flow import Flow
+from googleapiclient.discovery import build as build_google_service
 
 # ---------------------------------------------------------------------------
 # Config
@@ -626,10 +633,7 @@ async def book_appointment(payload: AppointmentIn, request: Request):
     doc["id"] = new_id()
     doc["slot_utc"] = slot_iso
     doc["status"] = "confirmed"
-    static_meet = os.environ.get("MEETING_URL", "").strip()
-    doc["meeting_link"] = static_meet  # may be empty string
     doc["created_at"] = now_utc().isoformat()
-    await db.appointments.insert_one(doc)
 
     # Display time in client's timezone
     try:
@@ -637,6 +641,40 @@ async def book_appointment(payload: AppointmentIn, request: Request):
     except Exception:
         client_tz = timezone.utc
     local_time = payload.slot_utc.astimezone(client_tz).strftime("%A, %b %d, %Y · %I:%M %p %Z")
+
+    # Try real Google Meet via connected Google Calendar
+    meeting_link = ""
+    event_id = None
+    creds = await get_google_credentials()
+    if creds:
+        try:
+            event = create_meet_event_sync(
+                creds,
+                summary=f"Consultation with {payload.name} — {COMPANY_NAME}",
+                description=(
+                    f"Booked via chandwebtechnology.com\n\n"
+                    f"Client: {payload.name}\nEmail: {payload.email}\nPhone: {payload.phone or '-'}\n"
+                    f"Company: {payload.company or '-'}\nCountry: {payload.country or '-'}\n"
+                    f"Topic: {payload.topic or '-'}\n"
+                    f"Client timezone: {payload.timezone}\n"
+                ),
+                start_utc=payload.slot_utc,
+                duration_min=payload.duration_min,
+                attendee_emails=[payload.email, OFFICIAL_EMAIL],
+                client_tz=payload.timezone,
+            )
+            meeting_link = event.get("hangoutLink") or ""
+            event_id = event.get("id")
+        except Exception as e:
+            logger.error(f"[GOOGLE] failed to create Meet event: {e}")
+
+    if not meeting_link:
+        # Fallback: static MEETING_URL env, else empty
+        meeting_link = os.environ.get("MEETING_URL", "").strip()
+
+    doc["meeting_link"] = meeting_link
+    doc["google_event_id"] = event_id
+    await db.appointments.insert_one(doc)
 
     # Email to client
     meeting_html = (
@@ -675,6 +713,201 @@ async def list_appointments(_: dict = Depends(require_admin)):
 async def cancel_appointment(aid: str, _: dict = Depends(require_admin)):
     await db.appointments.update_one({"id": aid}, {"$set": {"status": "cancelled"}})
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Google Calendar + Google Meet integration
+# ---------------------------------------------------------------------------
+
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_REDIRECT_URI = os.environ.get("GOOGLE_REDIRECT_URI", "")
+GOOGLE_SCOPES = [
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/userinfo.email",
+    "openid",
+]
+GOOGLE_OAUTH_KEY = "company_calendar"  # singleton identifier for the company's Google connection
+
+
+def _google_client_config() -> dict:
+    return {
+        "web": {
+            "client_id": GOOGLE_CLIENT_ID,
+            "client_secret": GOOGLE_CLIENT_SECRET,
+            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+            "token_uri": "https://oauth2.googleapis.com/token",
+            "redirect_uris": [GOOGLE_REDIRECT_URI],
+        }
+    }
+
+
+async def google_is_connected() -> bool:
+    if not (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI):
+        return False
+    row = await db.google_oauth.find_one({"key": GOOGLE_OAUTH_KEY})
+    return bool(row and row.get("refresh_token"))
+
+
+async def get_google_credentials() -> Optional[GoogleCredentials]:
+    row = await db.google_oauth.find_one({"key": GOOGLE_OAUTH_KEY})
+    if not row or not row.get("refresh_token"):
+        return None
+    creds = GoogleCredentials(
+        token=row.get("access_token"),
+        refresh_token=row.get("refresh_token"),
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=GOOGLE_CLIENT_ID,
+        client_secret=GOOGLE_CLIENT_SECRET,
+        scopes=GOOGLE_SCOPES,
+    )
+    if creds.expired and creds.refresh_token:
+        try:
+            creds.refresh(GoogleAuthRequest())
+            await db.google_oauth.update_one(
+                {"key": GOOGLE_OAUTH_KEY},
+                {"$set": {"access_token": creds.token, "updated_at": now_utc().isoformat()}},
+            )
+        except Exception as e:
+            logger.error(f"[GOOGLE] token refresh failed: {e}")
+            return None
+    return creds
+
+
+def create_meet_event_sync(
+    creds: GoogleCredentials,
+    summary: str,
+    description: str,
+    start_utc: datetime,
+    duration_min: int,
+    attendee_emails: list,
+    client_tz: str = "UTC",
+) -> dict:
+    """Create a Google Calendar event with conferenceData -> real Meet link."""
+    service = build_google_service("calendar", "v3", credentials=creds, cache_discovery=False)
+    end_utc = start_utc + timedelta(minutes=duration_min)
+    event_body = {
+        "summary": summary,
+        "description": description,
+        "start": {"dateTime": start_utc.astimezone(timezone.utc).isoformat(), "timeZone": "UTC"},
+        "end": {"dateTime": end_utc.astimezone(timezone.utc).isoformat(), "timeZone": "UTC"},
+        "attendees": [{"email": e} for e in attendee_emails if e],
+        "conferenceData": {
+            "createRequest": {
+                "requestId": new_id(),
+                "conferenceSolutionKey": {"type": "hangoutsMeet"},
+            }
+        },
+        "reminders": {
+            "useDefault": False,
+            "overrides": [
+                {"method": "email", "minutes": 24 * 60},
+                {"method": "popup", "minutes": 60},
+            ],
+        },
+    }
+    return (
+        service.events()
+        .insert(
+            calendarId="primary",
+            body=event_body,
+            conferenceDataVersion=1,
+            sendUpdates="all",
+        )
+        .execute()
+    )
+
+
+@api.get("/google/status")
+async def google_status(_: dict = Depends(require_admin)):
+    connected = await google_is_connected()
+    row = await db.google_oauth.find_one({"key": GOOGLE_OAUTH_KEY}) if connected else None
+    return {
+        "configured": bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI),
+        "connected": connected,
+        "account": row.get("email") if row else None,
+        "connected_at": row.get("created_at") if row else None,
+        "redirect_uri": GOOGLE_REDIRECT_URI,
+    }
+
+
+@api.post("/google/disconnect")
+async def google_disconnect(_: dict = Depends(require_admin)):
+    await db.google_oauth.delete_one({"key": GOOGLE_OAUTH_KEY})
+    return {"ok": True}
+
+
+@api.get("/oauth/calendar/start")
+async def google_oauth_start(_: dict = Depends(require_admin)):
+    if not (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI):
+        raise HTTPException(400, "Google OAuth is not configured on the server.")
+    flow = Flow.from_client_config(_google_client_config(), scopes=GOOGLE_SCOPES, redirect_uri=GOOGLE_REDIRECT_URI)
+    state = secrets.token_urlsafe(24)
+    await db.google_oauth_states.insert_one({"state": state, "created_at": now_utc().isoformat()})
+    auth_url, _ = flow.authorization_url(
+        access_type="offline",
+        include_granted_scopes="true",
+        prompt="consent",
+        state=state,
+    )
+    return {"authorization_url": auth_url}
+
+
+@api.get("/oauth/calendar/callback")
+async def google_oauth_callback(code: Optional[str] = None, state: Optional[str] = None, error: Optional[str] = None):
+    """Public callback hit by Google after the admin authorizes."""
+    frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
+    if error:
+        return RedirectResponse(f"{frontend}/admin/integrations?google_error={error}")
+    if not code or not state:
+        return RedirectResponse(f"{frontend}/admin/integrations?google_error=missing_code")
+    valid = await db.google_oauth_states.find_one_and_delete({"state": state})
+    if not valid:
+        return RedirectResponse(f"{frontend}/admin/integrations?google_error=invalid_state")
+
+    try:
+        token_resp = http_client.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": GOOGLE_CLIENT_ID,
+                "client_secret": GOOGLE_CLIENT_SECRET,
+                "redirect_uri": GOOGLE_REDIRECT_URI,
+                "grant_type": "authorization_code",
+            },
+            timeout=10,
+        ).json()
+        if "access_token" not in token_resp:
+            logger.error(f"[GOOGLE] token exchange failed: {token_resp}")
+            return RedirectResponse(f"{frontend}/admin/integrations?google_error=token_exchange")
+
+        userinfo = http_client.get(
+            "https://www.googleapis.com/oauth2/v2/userinfo",
+            headers={"Authorization": f"Bearer {token_resp['access_token']}"},
+            timeout=10,
+        ).json()
+        email = userinfo.get("email", "")
+
+        await db.google_oauth.update_one(
+            {"key": GOOGLE_OAUTH_KEY},
+            {
+                "$set": {
+                    "key": GOOGLE_OAUTH_KEY,
+                    "email": email,
+                    "access_token": token_resp.get("access_token"),
+                    "refresh_token": token_resp.get("refresh_token"),
+                    "token_type": token_resp.get("token_type"),
+                    "expiry": token_resp.get("expires_in"),
+                    "scope": token_resp.get("scope"),
+                    "created_at": now_utc().isoformat(),
+                }
+            },
+            upsert=True,
+        )
+        return RedirectResponse(f"{frontend}/admin/integrations?google=connected&email={email}")
+    except Exception as e:
+        logger.exception(f"[GOOGLE] callback error: {e}")
+        return RedirectResponse(f"{frontend}/admin/integrations?google_error=server")
 
 
 # ---------------------------------------------------------------------------
