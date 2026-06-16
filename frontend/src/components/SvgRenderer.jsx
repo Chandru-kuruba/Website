@@ -54,6 +54,10 @@ async function generateQrDataUri(text) {
 }
 
 // A single printable page: background image + SVG overlay on top.
+// PAGE_W / PAGE_H reflect an A4 sheet at ~96dpi so printing is accurate.
+const PAGE_W = 794;
+const PAGE_H = 1123;
+
 function PageSheet({ page, values, className = "", testid }) {
   const bg = page?.background_b64 || "";
   const svg = page?.svg || "";
@@ -63,7 +67,7 @@ function PageSheet({ page, values, className = "", testid }) {
     <div
       data-testid={testid}
       className={`svg-doc print-page bg-white relative overflow-hidden inline-block ${className}`}
-      style={{ width: "794px", height: "1123px" }}
+      style={{ width: `${PAGE_W}px`, height: `${PAGE_H}px` }}
     >
       {bg && (
         <img
@@ -74,7 +78,11 @@ function PageSheet({ page, values, className = "", testid }) {
             inset: 0,
             width: "100%",
             height: "100%",
-            objectFit: "cover",
+            // `contain` keeps the entire uploaded background visible (no
+            // cropping). Recommend the user upload an A4-portrait image
+            // (e.g. 1240×1754) for an edge-to-edge result.
+            objectFit: "contain",
+            objectPosition: "center",
             pointerEvents: "none",
           }}
         />
@@ -82,6 +90,7 @@ function PageSheet({ page, values, className = "", testid }) {
       {overlayHtml && (
         <div
           className="absolute inset-0 svg-overlay"
+          style={{ width: "100%", height: "100%" }}
           dangerouslySetInnerHTML={{ __html: overlayHtml }}
         />
       )}
@@ -96,6 +105,9 @@ export default function SvgRenderer({
   qrUrl,
   className = "",
   testid = "svg-renderer",
+  // when >0 and <1, render each page at true A4 dims but visually scaled down
+  // (used by the editor preview so the full page fits in view).
+  previewScale,
 }) {
   const [resolvedValues, setResolvedValues] = useState(values);
 
@@ -120,16 +132,43 @@ export default function SvgRenderer({
 
   // Multi-page mode
   if (pages && pages.length > 0) {
+    const scale = previewScale && previewScale > 0 && previewScale < 1 ? previewScale : null;
     return (
       <div className={`flex flex-col items-center gap-6 ${className}`} data-testid={testid}>
-        {pages.map((p, i) => (
-          <PageSheet
-            key={i}
-            page={p}
-            values={resolvedValues}
-            testid={`${testid}-page-${i}`}
-          />
-        ))}
+        {pages.map((p, i) =>
+          scale ? (
+            <div
+              key={i}
+              // Reserve the visually-scaled footprint so layout is correct.
+              style={{
+                width: `${PAGE_W * scale}px`,
+                height: `${PAGE_H * scale}px`,
+                position: "relative",
+              }}
+            >
+              <div
+                style={{
+                  width: `${PAGE_W}px`,
+                  height: `${PAGE_H}px`,
+                  transform: `scale(${scale})`,
+                  transformOrigin: "top left",
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                }}
+              >
+                <PageSheet page={p} values={resolvedValues} testid={`${testid}-page-${i}`} />
+              </div>
+            </div>
+          ) : (
+            <PageSheet
+              key={i}
+              page={p}
+              values={resolvedValues}
+              testid={`${testid}-page-${i}`}
+            />
+          ),
+        )}
       </div>
     );
   }

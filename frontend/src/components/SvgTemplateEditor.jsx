@@ -270,6 +270,7 @@ export default function SvgTemplateEditor({ type }) {
               <SvgRenderer
                 pages={pages}
                 values={previewValues}
+                previewScale={0.6}
                 qrUrl={
                   previewValues.QR_CODE
                     ? ""
@@ -319,8 +320,13 @@ function PageCard({
 
       {/* Background image */}
       <div className="space-y-2">
-        <div className="text-[10px] font-mono-tag uppercase tracking-widest text-white/60">
-          Background image
+        <div className="flex items-baseline justify-between">
+          <div className="text-[10px] font-mono-tag uppercase tracking-widest text-white/60">
+            Background image
+          </div>
+          <div className="text-[9px] font-mono-tag text-white/35">
+            tip: A4 portrait (1240×1754) for edge-to-edge
+          </div>
         </div>
         {page.background_b64 ? (
           <div className="flex items-start gap-3">
