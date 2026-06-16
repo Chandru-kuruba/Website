@@ -33,6 +33,24 @@ function fileToText(file) {
   });
 }
 
+// Normalize SVG pasted/uploaded by the user:
+// - Rewrites the bare "C.png" reference (used in the legacy template) to our
+//   hosted asset so it doesn't 404 when rendered standalone.
+// - Strips the redundant full-page <image href="C.png" ... /> tag so it does
+//   not paint over the new background-image layer we render behind the SVG.
+function normalizeSvgInput(text) {
+  if (!text || typeof text !== "string") return text || "";
+  // Drop the inline C.png background — we render the user's uploaded bg image
+  // behind the SVG instead.
+  text = text.replace(
+    /<image\b[^>]*(?:xlink:href|href)\s*=\s*["']C\.png["'][^>]*\/?\s*>/gi,
+    "",
+  );
+  // Any remaining C.png references → hosted asset.
+  text = text.replace(/(xlink:href|href)=("|')C\.png\2/gi, '$1=$2/cwt-cert-bg.png$2');
+  return text;
+}
+
 const BLANK_PAGE = { background_b64: "", svg: "" };
 
 // type: 'certificate' | 'offer_letter'
@@ -117,8 +135,7 @@ export default function SvgTemplateEditor({ type }) {
         toast.error("File does not appear to be a valid SVG");
         return;
       }
-      // Rewrite the bare 'C.png' reference to our hosted asset
-      text = text.replace(/(xlink:href|href)=("|')C\.png\2/gi, '$1=$2/cwt-cert-bg.png$2');
+      text = normalizeSvgInput(text);
       updatePage(idx, { svg: text });
       toast.success("SVG loaded");
     } catch (err) {
@@ -184,7 +201,7 @@ export default function SvgTemplateEditor({ type }) {
             onBgUpload={(e) => handleBgUpload(idx, e)}
             onBgClear={() => updatePage(idx, { background_b64: "" })}
             onSvgFile={(e) => handleSvgFileUpload(idx, e)}
-            onSvgChange={(svg) => updatePage(idx, { svg })}
+            onSvgChange={(svg) => updatePage(idx, { svg: normalizeSvgInput(svg) })}
             onSvgClear={() => updatePage(idx, { svg: "" })}
           />
         ))}
