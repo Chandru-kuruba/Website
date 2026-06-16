@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /manage-cwt-portal-2026
+Disallow: /manage-cwt-portal-2026/
+
+Sitemap: https://chandwebtechnology.com/sitemap.xml
