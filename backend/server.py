@@ -161,7 +161,7 @@ def client_ip(request: Request) -> str:
 HONEYPOT_FIELD = "website_url"
 
 ALLOWED_HTML_TAGS = [
-    "p", "br", "strong", "em", "u", "ul", "ol", "li", "blockquote", "code",
+    "p", "br", "strong", "em", "u", "s", "strike", "ul", "ol", "li", "blockquote", "code",
     "pre", "h1", "h2", "h3", "h4", "h5", "h6", "a", "img", "hr", "span", "div",
 ]
 ALLOWED_HTML_ATTRS = {"a": ["href", "title", "target", "rel"], "img": ["src", "alt", "title"], "*": ["class"]}
@@ -1416,6 +1416,12 @@ async def create_post(payload: BlogPostIn, _: dict = Depends(require_admin)):
     await db.blog_posts.insert_one(doc)
     doc.pop("_id", None)
     return doc
+
+
+@api.get("/admin/blog")
+async def admin_list_blog(_: dict = Depends(require_admin)):
+    rows = await db.blog_posts.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    return rows
 
 
 @api.put("/admin/blog/{post_id}")

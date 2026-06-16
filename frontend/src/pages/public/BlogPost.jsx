@@ -20,7 +20,7 @@ export default function BlogPost() {
       <h1 className="font-display text-4xl md:text-5xl font-bold tracking-tight leading-tight">{post.title}</h1>
       <p className="mt-4 text-lg text-[#4B5563]">{post.excerpt}</p>
       {post.cover_image && <img src={post.cover_image} alt={post.title} className="w-full mt-8 border border-border" />}
-      <div className="prose max-w-none mt-8 text-[#111827] leading-relaxed" dangerouslySetInnerHTML={{ __html: post.content }} />
+      <div className="blog-content mt-8" dangerouslySetInnerHTML={{ __html: post.content }} />
       <div className="mt-12 flex flex-wrap gap-2">
         {(post.tags || []).map((t) => (
           <span key={t} className="text-xs font-mono-tag bg-[#FAFAFA] border border-border px-2 py-1">#{t}</span>

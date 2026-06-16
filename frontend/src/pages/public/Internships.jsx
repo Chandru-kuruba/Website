@@ -17,9 +17,14 @@ export default function Internships() {
   const [submitting, setSubmitting] = useState(false);
   const [appId, setAppId] = useState(null);
 
-  const filteredDomains = filter
-    ? INTERNSHIP_DOMAINS.filter((d) => d.toLowerCase().includes(filter.toLowerCase()))
-    : INTERNSHIP_DOMAINS;
+  const filteredGroups = filter
+    ? INTERNSHIP_GROUPS
+        .map((g) => ({
+          ...g,
+          domains: g.domains.filter((d) => d.toLowerCase().includes(filter.toLowerCase())),
+        }))
+        .filter((g) => g.domains.length > 0)
+    : INTERNSHIP_GROUPS;
 
   const apply = async (e) => {
     e.preventDefault();

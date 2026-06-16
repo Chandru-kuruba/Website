@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
-import { Search, ShieldCheck, ShieldAlert, QrCode } from "lucide-react";
+import { Search, ShieldCheck, ShieldAlert } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 
 export default function VerifyCertificate() {
   const [params] = useSearchParams();
@@ -107,10 +108,20 @@ export default function VerifyCertificate() {
                   )}
                 </div>
                 <div className="border border-border p-4 flex flex-col items-center justify-center bg-[#FAFAFA]">
-                  <div className="w-32 h-32 bg-white border border-border flex items-center justify-center" data-testid="qr-placeholder">
-                    <QrCode className="w-16 h-16 text-[#111827]" strokeWidth={1.5} />
+                  <div className="bg-white border border-border p-2" data-testid="qr-code">
+                    <QRCodeSVG
+                      value={`${window.location.origin}/verify-certificate?id=${result.certificate.certificate_id}`}
+                      size={128}
+                      level="M"
+                      includeMargin={false}
+                      fgColor="#0A0A0A"
+                      bgColor="#FFFFFF"
+                    />
                   </div>
                   <div className="text-xs font-mono-tag mt-3 text-[#4B5563] text-center">
+                    Scan to verify
+                  </div>
+                  <div className="text-[10px] font-mono-tag mt-1 text-[#9CA3AF] text-center break-all">
                     /verify-certificate?id={result.certificate.certificate_id}
                   </div>
                 </div>
