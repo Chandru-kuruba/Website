@@ -28,6 +28,8 @@ Build a production-ready SaaS-grade website and admin panel for CHAND WEB TECHNO
 
 ### Document templates — SVG-based (Feb 16 2026 NEW)
 - **Certificate Template** page (`/manage-cwt-portal-2026/certificate-template`): admin uploads single `.svg` file with `{{placeholder}}` tokens. Placeholders are auto-detected. Live preview with sample values.
+- **CWT default certificate template pre-loaded**: SVG uses `/cwt-cert-bg.png` (1.4MB CWT-branded frame in `/app/frontend/public/`). Recognised tokens: `{{STUDENT_NAME}}`, `{{INTERNSHIP_DOMAIN}}`, `{{START_DATE}}`, `{{END_DATE}}`, `{{CERTIFICATE_ID}}`, `{{ISSUE_DATE}}`, `{{QR_CODE}}`. Editor auto-rewrites legacy `href="C.png"` to `/cwt-cert-bg.png` on upload.
+- **{{QR_CODE}} is special**: `SvgRenderer` generates a QR data URI via `qrcode` library for the verification URL (`${origin}/verify-certificate?id=...`) and substitutes it into the SVG's `image href`. Data URIs are not HTML-escaped.
 - **Offer Letters** page (`/manage-cwt-portal-2026/offer-letters`): 2 tabs — Template (SVG upload, same flow as cert) + Issued (CRUD records). For 6-page offer letters, user stacks 6 A4 pages vertically inside one SVG.
 - Per-record print: `DocPrintPreview` modal substitutes `{{tokens}}` and offers `window.print()`. Auto-derived tokens: `name`, `domain`, `id`/`offer_id`/`certificate_id`, `issue_date`, `from_date`, `till_date`, `completion_date`, `duration`, `date`. Any custom `{{token}}` in the SVG becomes a dynamic input field on the New record form.
 - Backend: `GET/PUT /api/admin/doc-templates/{type}` (type ∈ {certificate, offer_letter}), `GET/POST/GET-one/DELETE /api/admin/offer-letters`.

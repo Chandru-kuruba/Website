@@ -52,6 +52,14 @@ export default function AdminCertificates() {
   };
 
   const certValues = (c) => ({
+    // UPPER tokens used by user's CWT certificate SVG
+    STUDENT_NAME: c.student_name || "",
+    INTERNSHIP_DOMAIN: c.domain || "",
+    START_DATE: formatDate(c.start_date || c.from_date),
+    END_DATE: formatDate(c.completion_date || c.till_date),
+    CERTIFICATE_ID: c.certificate_id || "",
+    ISSUE_DATE: formatDate(c.issue_date || c.completion_date),
+    // Lowercase aliases for any other template the user might upload
     name: c.student_name || "",
     student_name: c.student_name || "",
     id: c.certificate_id || "",
@@ -64,6 +72,9 @@ export default function AdminCertificates() {
     issue_date: formatDate(c.issue_date || c.completion_date),
     date: formatDate(c.issue_date || c.completion_date),
   });
+
+  const verifyUrl = (c) =>
+    `${window.location.origin}/verify-certificate?id=${encodeURIComponent(c.certificate_id || "")}`;
 
   // Build a set of application_ids that already have certificates
   const certifiedAppIds = new Set(
@@ -231,6 +242,7 @@ export default function AdminCertificates() {
         onClose={() => setPreviewCert(null)}
         svg={templateSvg}
         values={previewCert ? certValues(previewCert) : {}}
+        qrUrl={previewCert ? verifyUrl(previewCert) : ""}
         title={previewCert ? `Certificate · ${previewCert.certificate_id} · ${previewCert.student_name}` : ""}
       />
     </div>

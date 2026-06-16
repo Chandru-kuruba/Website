@@ -185,3 +185,9 @@ body {
   .svg-doc { display: block !important; }
   .svg-doc > svg { width: 100% !important; height: auto !important; }
 }
+
+/* Hide CRA dev-only error overlay (production builds don't include this iframe) */
+body > iframe[style*="z-index: 2147483647"],
+body > iframe[style*="z-index:2147483647"] {
+  display: none !important;
+}

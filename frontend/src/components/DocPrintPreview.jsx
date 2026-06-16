@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { X, Printer } from "lucide-react";
 import SvgRenderer from "./SvgRenderer";
 
-export default function DocPrintPreview({ open, onClose, svg, values, title = "Document", testid = "doc-preview" }) {
+export default function DocPrintPreview({ open, onClose, svg, values, qrUrl, title = "Document", testid = "doc-preview" }) {
   useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow;
@@ -39,7 +39,7 @@ export default function DocPrintPreview({ open, onClose, svg, values, title = "D
 
         <div className="flex justify-center py-8 print-stack">
           {svg ? (
-            <SvgRenderer svg={svg} values={values} testid="doc-svg" />
+            <SvgRenderer svg={svg} values={values} qrUrl={qrUrl} testid="doc-svg" />
           ) : (
             <div className="bg-white text-[#9CA3AF] font-mono-tag px-12 py-20">
               No template uploaded yet. Go to the Template tab and upload your SVG.

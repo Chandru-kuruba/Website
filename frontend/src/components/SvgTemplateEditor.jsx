@@ -29,11 +29,13 @@ export default function SvgTemplateEditor({ type }) {
     }
     setLoading(true);
     try {
-      const text = await file.text();
+      let text = await file.text();
       if (!text.includes("<svg")) {
         toast.error("File does not appear to be a valid SVG");
         return;
       }
+      // Rewrite the bare 'C.png' reference (CWT certificate background) to our hosted asset
+      text = text.replace(/(xlink:href|href)=("|')C\.png\2/gi, '$1=$2/cwt-cert-bg.png$2');
       setSvg(text);
       const found = extractPlaceholders(text);
       toast.success(
@@ -160,7 +162,12 @@ export default function SvgTemplateEditor({ type }) {
               / Live Preview
             </div>
             <div className="overflow-auto max-h-[80vh] flex justify-center bg-[#1a1a1a] p-4">
-              <SvgRenderer svg={svg} values={previewValues} testid="svg-tpl-preview" />
+              <SvgRenderer
+                svg={svg}
+                values={previewValues}
+                qrUrl={previewValues.QR_CODE ? "" : `${window.location.origin}/verify-certificate?id=PREVIEW`}
+                testid="svg-tpl-preview"
+              />
             </div>
           </div>
         )}
