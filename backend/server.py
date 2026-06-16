@@ -442,6 +442,7 @@ class CertificateIn(BaseModel):
     student_email: Optional[EmailStr] = None
     domain: str
     duration: str  # e.g. "8 weeks"
+    start_date: Optional[str] = None     # YYYY-MM-DD
     completion_date: str  # YYYY-MM-DD
     application_id: Optional[str] = None  # link to InternshipApplication.application_id
     letter_recommendation: bool = False

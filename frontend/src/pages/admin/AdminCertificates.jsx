@@ -12,6 +12,7 @@ const EMPTY = {
   student_email: "",
   domain: INTERNSHIP_DOMAINS[0],
   duration: "8 weeks",
+  start_date: "",
   completion_date: "",
   letter_recommendation: false,
   letter_appreciation: false,
@@ -165,6 +166,7 @@ export default function AdminCertificates() {
             </select>
           </div>
           <In label="Duration *" required value={form.duration} onChange={(v) => setForm({ ...form, duration: v })} testid="cert-duration" />
+          <In label="Start Date *" type="date" required value={form.start_date} onChange={(v) => setForm({ ...form, start_date: v })} testid="cert-start-date" />
           <In label="Completion Date *" type="date" required value={form.completion_date} onChange={(v) => setForm({ ...form, completion_date: v })} testid="cert-date" />
 
           {/* Extras */}
