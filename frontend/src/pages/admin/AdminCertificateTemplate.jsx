@@ -7,7 +7,7 @@ export default function AdminCertificateTemplate() {
       <AdminHeader
         title="Certificate Template"
         tag="Design"
-        subtitle="Upload your SVG certificate. Use {{name}}, {{id}}, {{domain}}, {{from_date}}, {{till_date}} (or any token you like) wherever the values should appear."
+        subtitle="Upload a single-page certificate: background image + SVG overlay code. Use {{name}}, {{id}}, {{domain}}, {{from_date}}, {{till_date}} (or any token) wherever values should appear."
       />
       <SvgTemplateEditor type="certificate" />
     </div>

@@ -26,6 +26,7 @@ export default function AdminCertificates() {
   const [form, setForm] = useState(EMPTY);
   const [previewCert, setPreviewCert] = useState(null);
   const [templateSvg, setTemplateSvg] = useState("");
+  const [templatePages, setTemplatePages] = useState([]);
 
   const load = async () => {
     const [certsRes, appsRes] = await Promise.all([
@@ -41,8 +42,11 @@ export default function AdminCertificates() {
   useEffect(() => {
     if (!previewCert) return;
     api.get("/admin/doc-templates/certificate")
-      .then(({ data }) => setTemplateSvg(data.svg || ""))
-      .catch(() => setTemplateSvg(""));
+      .then(({ data }) => {
+        setTemplateSvg(data.svg || "");
+        setTemplatePages(Array.isArray(data.svg_pages) ? data.svg_pages : []);
+      })
+      .catch(() => { setTemplateSvg(""); setTemplatePages([]); });
   }, [previewCert]);
 
   const formatDate = (s) => {
@@ -243,6 +247,7 @@ export default function AdminCertificates() {
         open={!!previewCert}
         onClose={() => setPreviewCert(null)}
         svg={templateSvg}
+        pages={templatePages}
         values={previewCert ? certValues(previewCert) : {}}
         qrUrl={previewCert ? verifyUrl(previewCert) : ""}
         title={previewCert ? `Certificate · ${previewCert.certificate_id} · ${previewCert.student_name}` : ""}

@@ -521,9 +521,15 @@ class TemplatePage(BaseModel):
     fields: List[FieldOverlay] = []
 
 
+class SvgPage(BaseModel):
+    background_b64: Optional[str] = None  # data:image/png;base64,... (full data URI)
+    svg: Optional[str] = None             # SVG markup overlay with {{placeholder}} tokens
+
+
 class DocTemplateIn(BaseModel):
     type: Literal["certificate", "offer_letter"]
-    svg: Optional[str] = None            # NEW — SVG markup with {{placeholder}} tokens
+    svg: Optional[str] = None            # legacy single SVG markup with {{placeholder}}
+    svg_pages: List[SvgPage] = []        # NEW — multi-page (bg image + svg overlay)
     pages: List[TemplatePage] = []       # legacy
 
 
@@ -1514,6 +1520,14 @@ async def save_doc_template(tpl_type: str, payload: DocTemplateIn, _: dict = Dep
     if tpl_type not in ("certificate", "offer_letter"):
         raise HTTPException(400, "Invalid template type")
     data = payload.model_dump()
+    # Enforce single page for certificates
+    if tpl_type == "certificate" and data.get("svg_pages"):
+        data["svg_pages"] = data["svg_pages"][:1]
+    # Keep legacy `svg` in sync (first page's svg) so older readers still work
+    if data.get("svg_pages"):
+        first_svg = next((p.get("svg") for p in data["svg_pages"] if p.get("svg")), None)
+        if first_svg and not data.get("svg"):
+            data["svg"] = first_svg
     data["updated_at"] = now_utc().isoformat()
     await db.doc_templates.update_one(
         {"type": tpl_type},

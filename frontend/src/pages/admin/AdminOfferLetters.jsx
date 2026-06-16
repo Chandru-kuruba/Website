@@ -5,7 +5,7 @@ import { Plus, Trash2, Printer, FileText, Settings } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import SvgTemplateEditor from "../../components/SvgTemplateEditor";
 import DocPrintPreview from "../../components/DocPrintPreview";
-import { extractPlaceholders } from "../../components/SvgRenderer";
+import { extractPlaceholders, extractPlaceholdersFromPages } from "../../components/SvgRenderer";
 import { INTERNSHIP_DOMAINS } from "../../lib/constants";
 
 // Tokens that are auto-derived. Everything else (any custom {{key}} in the SVG)
@@ -28,19 +28,26 @@ export default function AdminOfferLetters() {
   const [extraInputs, setExtraInputs] = useState({}); // { from_date: "...", till_date: "...", duration: "..." }
 
   const [templateSvg, setTemplateSvg] = useState("");
+  const [templatePages, setTemplatePages] = useState([]);
   const [previewLetter, setPreviewLetter] = useState(null);
 
   const load = () => api.get("/admin/offer-letters").then(({ data }) => setRows(data)).catch(() => {});
   useEffect(() => { load(); }, []);
 
-  // Load template SVG up-front so the form knows what extra fields to ask for.
+  // Load template up-front so the form knows what extra fields to ask for.
   useEffect(() => {
     api.get("/admin/doc-templates/offer_letter")
-      .then(({ data }) => setTemplateSvg(data.svg || ""))
+      .then(({ data }) => {
+        setTemplateSvg(data.svg || "");
+        setTemplatePages(Array.isArray(data.svg_pages) ? data.svg_pages : []);
+      })
       .catch(() => {});
   }, [tab]);
 
-  const placeholders = useMemo(() => extractPlaceholders(templateSvg), [templateSvg]);
+  const placeholders = useMemo(() => {
+    if (templatePages && templatePages.length) return extractPlaceholdersFromPages(templatePages);
+    return extractPlaceholders(templateSvg);
+  }, [templatePages, templateSvg]);
   const extraKeys = useMemo(
     () => placeholders.filter((k) => !AUTO_KEYS.has(k)),
     [placeholders]
@@ -100,7 +107,7 @@ export default function AdminOfferLetters() {
       <AdminHeader
         title="Offer Letters"
         tag="HR · Internship"
-        subtitle="Upload your 6-page SVG with {{name}} {{id}} {{from_date}} {{till_date}} {{domain}} placeholders, then issue + print per student."
+        subtitle="Upload a background image and SVG overlay code per page — supports unlimited pages. Use {{name}} {{id}} {{from_date}} {{till_date}} {{domain}} placeholders, then issue + print per student."
       />
 
       <div className="flex gap-2 mb-6 -mt-4" data-testid="ol-tabs">
@@ -129,7 +136,7 @@ export default function AdminOfferLetters() {
       {tab === "issued" && (
         <>
           <div className="flex justify-between items-center mb-4 flex-wrap gap-3">
-            {!templateSvg && (
+            {!templateSvg && !(templatePages && templatePages.length) && (
               <div className="text-xs font-mono-tag text-[#E53935] bg-[#E53935]/10 border border-[#E53935]/30 px-3 py-2">
                 ⚠ Upload a template in the Template tab first.
               </div>
@@ -138,7 +145,7 @@ export default function AdminOfferLetters() {
             <button
               data-testid="ol-new"
               onClick={() => setOpen(true)}
-              disabled={!templateSvg}
+              disabled={!templateSvg && !(templatePages && templatePages.length)}
               className="inline-flex items-center gap-2 bg-[#002FA7] text-white px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Plus className="w-4 h-4" /> New Offer Letter
@@ -248,6 +255,7 @@ export default function AdminOfferLetters() {
         open={!!previewLetter}
         onClose={() => setPreviewLetter(null)}
         svg={templateSvg}
+        pages={templatePages}
         values={previewLetter ? buildValues(previewLetter) : {}}
         title={previewLetter ? `Offer Letter · ${previewLetter.offer_id} · ${previewLetter.student_name}` : ""}
       />
