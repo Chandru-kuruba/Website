@@ -54,20 +54,44 @@ async function generateQrDataUri(text) {
 }
 
 // A single printable page: background image + SVG overlay on top.
-// PAGE_W / PAGE_H reflect an A4 sheet at ~96dpi so printing is accurate.
+// PAGE_W / PAGE_H reflect an A4 sheet at ~96dpi and are used as a fallback
+// when the user has not uploaded a background image yet.
 const PAGE_W = 794;
 const PAGE_H = 1123;
 
-function PageSheet({ page, values, className = "", testid }) {
+function PageSheet({ page, values, className = "", testid, scale }) {
   const bg = page?.background_b64 || "";
   const svg = page?.svg || "";
   const overlayHtml = svg ? substituteSvg(svg, values) : "";
 
-  return (
+  // The page canvas adapts to the uploaded background's natural dimensions so
+  // the bg always fills its page edge-to-edge regardless of aspect ratio.
+  // Falls back to A4 portrait when there's no bg image.
+  const [dims, setDims] = useState({ w: PAGE_W, h: PAGE_H });
+
+  useEffect(() => {
+    if (!bg) {
+      setDims({ w: PAGE_W, h: PAGE_H });
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (!cancelled && img.naturalWidth && img.naturalHeight) {
+        setDims({ w: img.naturalWidth, h: img.naturalHeight });
+      }
+    };
+    img.src = bg;
+    return () => {
+      cancelled = true;
+    };
+  }, [bg]);
+
+  const sheet = (
     <div
       data-testid={testid}
       className={`svg-doc print-page bg-white relative overflow-hidden inline-block ${className}`}
-      style={{ width: `${PAGE_W}px`, height: `${PAGE_H}px` }}
+      style={{ width: `${dims.w}px`, height: `${dims.h}px` }}
     >
       {bg && (
         <img
@@ -78,11 +102,9 @@ function PageSheet({ page, values, className = "", testid }) {
             inset: 0,
             width: "100%",
             height: "100%",
-            // `contain` keeps the entire uploaded background visible (no
-            // cropping). Recommend the user upload an A4-portrait image
-            // (e.g. 1240×1754) for an edge-to-edge result.
-            objectFit: "contain",
-            objectPosition: "center",
+            // page == image size, so plain `fill` displays the bg perfectly
+            // without cropping or distortion.
+            objectFit: "fill",
             pointerEvents: "none",
           }}
         />
@@ -96,6 +118,37 @@ function PageSheet({ page, values, className = "", testid }) {
       )}
     </div>
   );
+
+  // When a scale is supplied (used by the editor preview), wrap the sheet in a
+  // container that reserves the visually-scaled footprint so neighbouring
+  // pages flow correctly without overlapping.
+  if (scale && scale > 0 && scale < 1) {
+    return (
+      <div
+        style={{
+          width: `${dims.w * scale}px`,
+          height: `${dims.h * scale}px`,
+          position: "relative",
+        }}
+      >
+        <div
+          style={{
+            width: `${dims.w}px`,
+            height: `${dims.h}px`,
+            transform: `scale(${scale})`,
+            transformOrigin: "top left",
+            position: "absolute",
+            top: 0,
+            left: 0,
+          }}
+        >
+          {sheet}
+        </div>
+      </div>
+    );
+  }
+
+  return sheet;
 }
 
 export default function SvgRenderer({
@@ -132,43 +185,19 @@ export default function SvgRenderer({
 
   // Multi-page mode
   if (pages && pages.length > 0) {
-    const scale = previewScale && previewScale > 0 && previewScale < 1 ? previewScale : null;
+    const scale =
+      previewScale && previewScale > 0 && previewScale < 1 ? previewScale : undefined;
     return (
       <div className={`flex flex-col items-center gap-6 ${className}`} data-testid={testid}>
-        {pages.map((p, i) =>
-          scale ? (
-            <div
-              key={i}
-              // Reserve the visually-scaled footprint so layout is correct.
-              style={{
-                width: `${PAGE_W * scale}px`,
-                height: `${PAGE_H * scale}px`,
-                position: "relative",
-              }}
-            >
-              <div
-                style={{
-                  width: `${PAGE_W}px`,
-                  height: `${PAGE_H}px`,
-                  transform: `scale(${scale})`,
-                  transformOrigin: "top left",
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                }}
-              >
-                <PageSheet page={p} values={resolvedValues} testid={`${testid}-page-${i}`} />
-              </div>
-            </div>
-          ) : (
-            <PageSheet
-              key={i}
-              page={p}
-              values={resolvedValues}
-              testid={`${testid}-page-${i}`}
-            />
-          ),
-        )}
+        {pages.map((p, i) => (
+          <PageSheet
+            key={i}
+            page={p}
+            values={resolvedValues}
+            scale={scale}
+            testid={`${testid}-page-${i}`}
+          />
+        ))}
       </div>
     );
   }

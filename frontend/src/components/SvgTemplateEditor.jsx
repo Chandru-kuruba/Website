@@ -325,7 +325,7 @@ function PageCard({
             Background image
           </div>
           <div className="text-[9px] font-mono-tag text-white/35">
-            tip: A4 portrait (1240×1754) for edge-to-edge
+            page size adapts to your image — any dimensions work
           </div>
         </div>
         {page.background_b64 ? (
