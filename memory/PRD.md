@@ -23,8 +23,15 @@ Build a production-ready SaaS-grade website and admin panel for CHAND WEB TECHNO
 
 ## Implemented (as of Feb 2026)
 ### Public site
-- Home, Services, Projects (grid + iframe gallery detail), About, Contact (3-tab forms with honeypot + rate limit), Appointment booking, Internships (categorised — 5 tracks, 52 domains), Certificate Verification (real scannable QR code), Blog (category filter + post detail with rich rendering)
+- Home, Services, Projects (grid + iframe gallery detail with traffic-light header + "Open in new tab" + screenshot lightbox), About, Contact (3-tab forms with honeypot + rate limit), Appointment booking, Internships (categorised — 5 tracks, 52 domains), Certificate Verification (real scannable QR code), Blog (category filter + post detail with rich rendering)
 - Cookie banner, security headers, security middlewares
+
+### Document templates — SVG-based (Feb 16 2026 NEW)
+- **Certificate Template** page (`/manage-cwt-portal-2026/certificate-template`): admin uploads single `.svg` file with `{{placeholder}}` tokens. Placeholders are auto-detected. Live preview with sample values.
+- **Offer Letters** page (`/manage-cwt-portal-2026/offer-letters`): 2 tabs — Template (SVG upload, same flow as cert) + Issued (CRUD records). For 6-page offer letters, user stacks 6 A4 pages vertically inside one SVG.
+- Per-record print: `DocPrintPreview` modal substitutes `{{tokens}}` and offers `window.print()`. Auto-derived tokens: `name`, `domain`, `id`/`offer_id`/`certificate_id`, `issue_date`, `from_date`, `till_date`, `completion_date`, `duration`, `date`. Any custom `{{token}}` in the SVG becomes a dynamic input field on the New record form.
+- Backend: `GET/PUT /api/admin/doc-templates/{type}` (type ∈ {certificate, offer_letter}), `GET/POST/GET-one/DELETE /api/admin/offer-letters`.
+- Storage: single SVG string per type in `doc_templates` collection; offer letters in `offer_letters` collection with auto-generated `CWT-OL-YYYYMM-XXXXXX` IDs.
 
 ### Appointment booking (timezone-aware — Feb 16 2026 update)
 - Slots are generated **in the client's selected timezone, 9 AM – 5 PM**, in 30-min increments.

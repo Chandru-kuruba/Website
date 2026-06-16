@@ -514,7 +514,7 @@ class FieldOverlay(BaseModel):
 
 
 class TemplatePage(BaseModel):
-    image_b64: str
+    image_b64: Optional[str] = None
     width: int = 1240
     height: int = 1754
     fields: List[FieldOverlay] = []
@@ -522,7 +522,8 @@ class TemplatePage(BaseModel):
 
 class DocTemplateIn(BaseModel):
     type: Literal["certificate", "offer_letter"]
-    pages: List[TemplatePage]
+    svg: Optional[str] = None            # NEW — SVG markup with {{placeholder}} tokens
+    pages: List[TemplatePage] = []       # legacy
 
 
 class OfferLetterIn(BaseModel):

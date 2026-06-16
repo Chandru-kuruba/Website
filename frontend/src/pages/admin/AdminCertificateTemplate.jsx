@@ -1,14 +1,5 @@
 import AdminHeader from "./_AdminHeader";
-import TemplateEditor from "../../components/TemplateEditor";
-
-const FIELDS = [
-  { key: "student_name", label: "Student Name", placeholder: "Student Name" },
-  { key: "certificate_id", label: "Certificate ID", placeholder: "CWT2026-0001" },
-  { key: "domain", label: "Domain", placeholder: "Full Stack Development" },
-  { key: "duration", label: "Duration", placeholder: "8 weeks" },
-  { key: "completion_date", label: "Completion Date", placeholder: "15 January 2026" },
-  { key: "issue_date", label: "Issue Date", placeholder: "16 February 2026" },
-];
+import SvgTemplateEditor from "../../components/SvgTemplateEditor";
 
 export default function AdminCertificateTemplate() {
   return (
@@ -16,9 +7,9 @@ export default function AdminCertificateTemplate() {
       <AdminHeader
         title="Certificate Template"
         tag="Design"
-        subtitle="Upload your Canva-designed certificate. Drag the placeholders into position. Save once — every issued certificate reuses this layout."
+        subtitle="Upload your SVG certificate. Use {{name}}, {{id}}, {{domain}}, {{from_date}}, {{till_date}} (or any token you like) wherever the values should appear."
       />
-      <TemplateEditor type="certificate" fieldPresets={FIELDS} />
+      <SvgTemplateEditor type="certificate" />
     </div>
   );
 }

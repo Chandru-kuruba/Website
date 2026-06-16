@@ -1,11 +1,9 @@
-// Modal preview that renders all template pages with values substituted,
-// plus a Print button that uses window.print() with print-only styles.
-
+// Print-friendly preview for SVG templates.
 import { useEffect } from "react";
 import { X, Printer } from "lucide-react";
-import TemplateRenderer from "./TemplateRenderer";
+import SvgRenderer from "./SvgRenderer";
 
-export default function DocPrintPreview({ open, onClose, pages, values, title = "Document", testid = "doc-preview" }) {
+export default function DocPrintPreview({ open, onClose, svg, values, title = "Document", testid = "doc-preview" }) {
   useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow;
@@ -17,9 +15,10 @@ export default function DocPrintPreview({ open, onClose, pages, values, title = 
   return (
     <div className="fixed inset-0 z-[100] bg-black/80" data-testid={testid}>
       <div className="absolute inset-0 overflow-auto print-area">
-        {/* Toolbar — hidden in print */}
         <div className="no-print sticky top-0 z-10 bg-[#0A0A0A] border-b border-white/10 flex items-center justify-between px-6 py-3">
-          <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-white/70">/ {title}</div>
+          <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-white/70 truncate max-w-[60%]">
+            / {title}
+          </div>
           <div className="flex items-center gap-2">
             <button
               onClick={() => window.print()}
@@ -38,13 +37,14 @@ export default function DocPrintPreview({ open, onClose, pages, values, title = 
           </div>
         </div>
 
-        {/* Pages */}
-        <div className="flex flex-col items-center gap-8 py-8 print-stack">
-          {pages.map((p, i) => (
-            <div key={i} className="print-page">
-              <TemplateRenderer page={p} pageIndex={i} values={values} scale={1} />
+        <div className="flex justify-center py-8 print-stack">
+          {svg ? (
+            <SvgRenderer svg={svg} values={values} testid="doc-svg" />
+          ) : (
+            <div className="bg-white text-[#9CA3AF] font-mono-tag px-12 py-20">
+              No template uploaded yet. Go to the Template tab and upload your SVG.
             </div>
-          ))}
+          )}
         </div>
       </div>
     </div>

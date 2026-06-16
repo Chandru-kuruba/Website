@@ -24,7 +24,7 @@ export default function AdminCertificates() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const [previewCert, setPreviewCert] = useState(null);
-  const [templatePages, setTemplatePages] = useState([]);
+  const [templateSvg, setTemplateSvg] = useState("");
 
   const load = async () => {
     const [certsRes, appsRes] = await Promise.all([
@@ -40,8 +40,8 @@ export default function AdminCertificates() {
   useEffect(() => {
     if (!previewCert) return;
     api.get("/admin/doc-templates/certificate")
-      .then(({ data }) => setTemplatePages(data.pages || []))
-      .catch(() => setTemplatePages([]));
+      .then(({ data }) => setTemplateSvg(data.svg || ""))
+      .catch(() => setTemplateSvg(""));
   }, [previewCert]);
 
   const formatDate = (s) => {
@@ -52,12 +52,17 @@ export default function AdminCertificates() {
   };
 
   const certValues = (c) => ({
+    name: c.student_name || "",
     student_name: c.student_name || "",
+    id: c.certificate_id || "",
     certificate_id: c.certificate_id || "",
     domain: c.domain || "",
     duration: c.duration || "",
+    from_date: formatDate(c.start_date || c.from_date),
+    till_date: formatDate(c.completion_date || c.till_date),
     completion_date: formatDate(c.completion_date),
     issue_date: formatDate(c.issue_date || c.completion_date),
+    date: formatDate(c.issue_date || c.completion_date),
   });
 
   // Build a set of application_ids that already have certificates
@@ -224,7 +229,7 @@ export default function AdminCertificates() {
       <DocPrintPreview
         open={!!previewCert}
         onClose={() => setPreviewCert(null)}
-        pages={templatePages}
+        svg={templateSvg}
         values={previewCert ? certValues(previewCert) : {}}
         title={previewCert ? `Certificate · ${previewCert.certificate_id} · ${previewCert.student_name}` : ""}
       />

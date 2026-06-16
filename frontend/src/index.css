@@ -175,3 +175,13 @@ body {
   .print-page:last-child { page-break-after: auto; }
   @page { margin: 0; size: A4; }
 }
+
+/* Inline SVG rendering for templates */
+.svg-doc { max-width: 100%; }
+.svg-doc > svg { display: block; max-width: 100%; height: auto; }
+
+/* Print: render the SVG full-width A4 */
+@media print {
+  .svg-doc { display: block !important; }
+  .svg-doc > svg { width: 100% !important; height: auto !important; }
+}
