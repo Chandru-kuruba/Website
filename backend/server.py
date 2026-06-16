@@ -20,6 +20,9 @@ from typing import List, Optional, Literal, Dict
 import jwt
 import bcrypt
 import pyotp
+import hmac
+import hashlib
+import razorpay
 import requests as http_client
 from fastapi import FastAPI, APIRouter, Depends, HTTPException, Request, Response, Query, status
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -51,6 +54,30 @@ COMPANY_NAME = os.environ.get("COMPANY_NAME", "CHAND WEB TECHNOLOGY PRIVATE LIMI
 OFFICIAL_EMAIL = os.environ.get("OFFICIAL_EMAIL", COMPANY_EMAIL)
 SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", COMPANY_EMAIL)
 INTERNSHIP_EMAIL = os.environ.get("INTERNSHIP_EMAIL", COMPANY_EMAIL)
+
+# Razorpay
+RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "")
+RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
+RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
+razorpay_client = None
+if RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET:
+    razorpay_client = razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
+
+# Default certificate pricing — admin can override via /admin/settings/certificate-pricing
+DEFAULT_CERT_PRICING = {
+    "amount_inr": 499,
+    "currency": "INR",
+    "title": "Unlock Your Verifiable Certificate",
+    "subtitle": "A single payment covers every cost — technical infrastructure, certificate generation, lifetime verification & blockchain-style proof.",
+    "features": [
+        "Verifiable certificate with unique ID and QR code",
+        "Permanent record on our public verification portal",
+        "PDF download + email delivery",
+        "Letter of Recommendation (if included)",
+        "Lifetime access — verify any time, from anywhere",
+        "Covers all technical, hosting & administrative costs",
+    ],
+}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s :: %(message)s")
 logger = logging.getLogger("chand")
@@ -445,9 +472,11 @@ class CertificateIn(BaseModel):
     start_date: Optional[str] = None     # YYYY-MM-DD
     completion_date: str  # YYYY-MM-DD
     application_id: Optional[str] = None  # link to InternshipApplication.application_id
+    offer_id: Optional[str] = None        # link to OfferLetter.offer_id (preferred entry)
     letter_recommendation: bool = False
     letter_appreciation: bool = False
     certificate_url: Optional[str] = None
+    require_payment: bool = True
 
 
 class BlogPostIn(BaseModel):
@@ -535,10 +564,36 @@ class DocTemplateIn(BaseModel):
 
 class OfferLetterIn(BaseModel):
     student_name: str
+    student_email: Optional[EmailStr] = None
     domain: str
     issue_date: str
+    application_id: Optional[str] = None  # link to InternshipApplication.application_id
+    stipend: Optional[str] = None
+    allowance: Optional[str] = None
+    acceptance_date: Optional[str] = None
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
     extra_fields: Dict[str, str] = {}
     notes: Optional[str] = None
+
+
+class CertificatePricingIn(BaseModel):
+    amount_inr: int = Field(gt=0, le=100000)
+    currency: str = "INR"
+    title: str
+    subtitle: str
+    features: List[str] = []
+
+
+class PaymentOrderIn(BaseModel):
+    certificate_id: str
+
+
+class PaymentVerifyIn(BaseModel):
+    certificate_id: str
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
 
 
 # ---------------------------------------------------------------------------
@@ -1360,6 +1415,63 @@ async def update_internship(aid: str, body: dict, _: dict = Depends(require_admi
 # Certificates
 # ---------------------------------------------------------------------------
 
+async def get_cert_pricing() -> dict:
+    """Read the configurable certificate pricing settings (admin-managed)."""
+    doc = await db.app_settings.find_one({"key": "certificate_pricing"}, {"_id": 0})
+    if not doc:
+        return dict(DEFAULT_CERT_PRICING)
+    return {
+        "amount_inr": int(doc.get("amount_inr") or DEFAULT_CERT_PRICING["amount_inr"]),
+        "currency": doc.get("currency") or DEFAULT_CERT_PRICING["currency"],
+        "title": doc.get("title") or DEFAULT_CERT_PRICING["title"],
+        "subtitle": doc.get("subtitle") or DEFAULT_CERT_PRICING["subtitle"],
+        "features": doc.get("features") or DEFAULT_CERT_PRICING["features"],
+    }
+
+
+@api.get("/settings/certificate-pricing")
+async def public_cert_pricing():
+    pricing = await get_cert_pricing()
+    return {**pricing, "razorpay_key_id": RAZORPAY_KEY_ID}
+
+
+@api.get("/admin/settings/certificate-pricing")
+async def admin_cert_pricing(_: dict = Depends(require_admin)):
+    return await get_cert_pricing()
+
+
+@api.put("/admin/settings/certificate-pricing")
+async def update_cert_pricing(payload: CertificatePricingIn, _: dict = Depends(require_admin)):
+    data = payload.model_dump()
+    data["updated_at"] = now_utc().isoformat()
+    await db.app_settings.update_one(
+        {"key": "certificate_pricing"},
+        {"$set": data, "$setOnInsert": {"key": "certificate_pricing", "created_at": data["updated_at"]}},
+        upsert=True,
+    )
+    return {"ok": True}
+
+
+def _strip_private_cert_fields(cert: dict) -> dict:
+    """When a cert is locked (unpaid), expose only the bare minimum needed for
+    the payment landing page — no private student details."""
+    return {
+        "certificate_id": cert.get("certificate_id"),
+        "domain": cert.get("domain"),
+        "duration": cert.get("duration"),
+        "issue_date": cert.get("issue_date"),
+        "completion_date": cert.get("completion_date"),
+        "student_name_masked": _mask_name(cert.get("student_name") or ""),
+    }
+
+
+def _mask_name(name: str) -> str:
+    if not name:
+        return ""
+    parts = name.split()
+    return " ".join(p[0] + "•" * max(len(p) - 1, 1) for p in parts)
+
+
 @api.get("/certificates/verify")
 async def verify_certificate(cert_id: Optional[str] = None, name: Optional[str] = None):
     if not cert_id and not name:
@@ -1372,60 +1484,125 @@ async def verify_certificate(cert_id: Optional[str] = None, name: Optional[str] 
     cert = await db.certificates.find_one(q, {"_id": 0})
     if not cert:
         return {"verified": False}
+
+    # Locked (payment required but not yet paid) — hide private details and
+    # return a payment-page payload instead.
+    if cert.get("require_payment") and not cert.get("paid"):
+        pricing = await get_cert_pricing()
+        return {
+            "verified": False,
+            "locked": True,
+            "certificate": _strip_private_cert_fields(cert),
+            "pricing": pricing,
+        }
+
     return {"verified": True, "certificate": cert}
 
 
 @api.post("/admin/certificates")
 async def create_certificate(payload: CertificateIn, _: dict = Depends(require_admin)):
-    # If linked to an internship application, reuse the application_id as the certificate_id
+    # Resolve certificate_id with preference: offer_id → application_id → auto
+    offer = None
+    if payload.offer_id:
+        offer = await db.offer_letters.find_one({"offer_id": payload.offer_id})
+        if not offer:
+            raise HTTPException(404, "Offer letter not found")
+        existing = await db.certificates.find_one({"offer_id": payload.offer_id})
+        if existing:
+            raise HTTPException(409, "A certificate already exists for this offer letter")
+
     if payload.application_id:
         existing = await db.certificates.find_one({"certificate_id": payload.application_id})
         if existing:
             raise HTTPException(409, "A certificate already exists for this application")
         cert_id = payload.application_id
+    elif offer and offer.get("application_id"):
+        # Inherit certificate_id from the underlying application when present
+        cert_id = offer["application_id"]
+        existing = await db.certificates.find_one({"certificate_id": cert_id})
+        if existing:
+            raise HTTPException(409, "A certificate already exists for this application")
     else:
-        # Auto-numbered CWT2026-NNNN style ID
         year = datetime.now(timezone.utc).strftime("%Y")
         count = await db.certificates.count_documents({"certificate_id": {"$regex": f"^CWT{year}-"}}) + 1
         cert_id = f"CWT{year}-{count:04d}"
+
+    pricing = await get_cert_pricing()
 
     doc = payload.model_dump()
     doc["id"] = new_id()
     doc["certificate_id"] = cert_id
     doc["issue_date"] = now_utc().date().isoformat()
     doc["created_at"] = now_utc().isoformat()
+    doc["paid"] = False
+    doc["amount_inr"] = pricing["amount_inr"]
+    doc["currency"] = pricing["currency"]
+    if offer:
+        doc.setdefault("application_id", offer.get("application_id"))
     await db.certificates.insert_one(doc)
 
+    # Update internship application status if linked
+    target_app_id = doc.get("application_id")
+    if target_app_id:
+        await db.internship_applications.update_one(
+            {"application_id": target_app_id},
+            {"$set": {"status": "certificate_issued", "certificate_id": cert_id}},
+        )
+
+    # Send the "your certificate is ready — pay to unlock" email
     if payload.student_email:
-        extras = []
-        if payload.letter_recommendation:
-            extras.append("Letter of Recommendation")
-        if payload.letter_appreciation:
-            extras.append("Letter of Appreciation")
-        extras_html = ""
-        if extras:
-            extras_html = "<p style='margin-top:8px;'>We've also enclosed: <b>" + " &amp; ".join(extras) + "</b>.</p>"
-        cert_html = (
-            f"<p>Congratulations, <b>{payload.student_name}</b>!</p>"
-            f"<p>Your internship completion certificate for <b>{payload.domain}</b> is now available.</p>"
-            f"<div style='background:#f9fafb;border-left:3px solid #E53935;padding:14px 18px;margin:14px 0;'>"
-            f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Certificate ID</div>"
-            f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{cert_id}</div>"
-            f"</div>"
-            f"{extras_html}"
-            f"<p>Anyone can verify this certificate at any time using the public verification portal.</p>"
-        )
-        send_email_async(
-            payload.student_email,
-            f"Your certificate is ready — {cert_id}",
-            render_email_template(
-                title="Certificate issued",
-                preheader=f"Your {payload.domain} internship certificate is now verifiable.",
-                body_html=cert_html,
-                cta_label="Verify certificate",
-                cta_url=f"{os.environ.get('FRONTEND_URL','')}/verify-certificate?id={cert_id}",
-            ),
-        )
+        pay_url = f"{os.environ.get('FRONTEND_URL','')}/verify-certificate?id={cert_id}"
+        if doc.get("require_payment"):
+            cert_html = (
+                f"<p>Congratulations, <b>{payload.student_name}</b>!</p>"
+                f"<p>You've successfully completed the <b>{payload.domain}</b> internship at Chand Web Technology. Your verifiable completion certificate has been generated and is waiting for you.</p>"
+                f"<div style='background:#f9fafb;border-left:3px solid #E53935;padding:14px 18px;margin:14px 0;'>"
+                f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Certificate ID</div>"
+                f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{cert_id}</div>"
+                f"</div>"
+                f"<p><b>One-time fee:</b> ₹{pricing['amount_inr']} — covers all technical, hosting, certificate generation &amp; lifetime verification costs.</p>"
+                f"<p>Click the button below to unlock your certificate, download the PDF and start sharing your achievement.</p>"
+            )
+            send_email_async(
+                payload.student_email,
+                f"Get your certificate — {cert_id}",
+                render_email_template(
+                    title="Your certificate is ready",
+                    preheader=f"Unlock and download your {payload.domain} completion certificate.",
+                    body_html=cert_html,
+                    cta_label=f"Get your certificate · ₹{pricing['amount_inr']}",
+                    cta_url=pay_url,
+                ),
+            )
+        else:
+            extras = []
+            if payload.letter_recommendation:
+                extras.append("Letter of Recommendation")
+            if payload.letter_appreciation:
+                extras.append("Letter of Appreciation")
+            extras_html = ""
+            if extras:
+                extras_html = "<p style='margin-top:8px;'>We've also enclosed: <b>" + " &amp; ".join(extras) + "</b>.</p>"
+            cert_html = (
+                f"<p>Congratulations, <b>{payload.student_name}</b>!</p>"
+                f"<p>Your internship completion certificate for <b>{payload.domain}</b> is now available and verifiable.</p>"
+                f"<div style='background:#f9fafb;border-left:3px solid #E53935;padding:14px 18px;margin:14px 0;'>"
+                f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Certificate ID</div>"
+                f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{cert_id}</div>"
+                f"</div>"
+                f"{extras_html}"
+            )
+            send_email_async(
+                payload.student_email,
+                f"Your certificate is ready — {cert_id}",
+                render_email_template(
+                    title="Certificate issued",
+                    preheader=f"Your {payload.domain} internship certificate is now verifiable.",
+                    body_html=cert_html,
+                    cta_label="Verify certificate",
+                    cta_url=pay_url,
+                ),
+            )
     doc.pop("_id", None)
     return doc
 
@@ -1440,6 +1617,173 @@ async def list_certificates(_: dict = Depends(require_admin)):
 async def delete_certificate(cid: str, _: dict = Depends(require_admin)):
     await db.certificates.delete_one({"id": cid})
     return {"ok": True}
+
+
+@api.post("/admin/certificates/{cid}/mark-paid")
+async def admin_mark_paid(cid: str, _: dict = Depends(require_admin)):
+    """Manual override for offline / cash payments."""
+    res = await db.certificates.update_one(
+        {"id": cid},
+        {"$set": {"paid": True, "paid_at": now_utc().isoformat(), "payment_method": "manual"}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Certificate not found")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Pipeline helper endpoints
+# ---------------------------------------------------------------------------
+
+@api.get("/admin/internships/eligible-for-offer-letter")
+async def eligible_for_offer_letter(_: dict = Depends(require_admin)):
+    """Internship applications that haven't been issued an offer letter yet."""
+    issued = await db.offer_letters.find(
+        {"application_id": {"$ne": None}}, {"_id": 0, "application_id": 1}
+    ).to_list(5000)
+    issued_ids = {o["application_id"] for o in issued if o.get("application_id")}
+    rows = await db.internship_applications.find({}, {"_id": 0}).sort("created_at", -1).to_list(5000)
+    return [r for r in rows if r.get("application_id") not in issued_ids]
+
+
+@api.get("/admin/offer-letters/eligible-for-certificate")
+async def eligible_for_certificate(_: dict = Depends(require_admin)):
+    """Offer letters that haven't been turned into a certificate yet."""
+    issued = await db.certificates.find(
+        {"offer_id": {"$ne": None}}, {"_id": 0, "offer_id": 1}
+    ).to_list(5000)
+    issued_offer_ids = {c["offer_id"] for c in issued if c.get("offer_id")}
+    rows = await db.offer_letters.find({}, {"_id": 0}).sort("created_at", -1).to_list(5000)
+    return [r for r in rows if r.get("offer_id") not in issued_offer_ids]
+
+
+# ---------------------------------------------------------------------------
+# Razorpay payments — for unlocking certificates
+# ---------------------------------------------------------------------------
+
+@api.post("/payments/create-order")
+async def create_payment_order(payload: PaymentOrderIn, request: Request):
+    if not razorpay_client:
+        raise HTTPException(503, "Payments are not configured")
+    cert = await db.certificates.find_one({"certificate_id": payload.certificate_id.upper().strip()})
+    if not cert:
+        raise HTTPException(404, "Certificate not found")
+    if cert.get("paid"):
+        return {"already_paid": True}
+
+    pricing = await get_cert_pricing()
+    amount_paise = int(pricing["amount_inr"]) * 100
+
+    receipt = ("CWT-" + payload.certificate_id)[:40]
+    order = razorpay_client.order.create({
+        "amount": amount_paise,
+        "currency": pricing["currency"],
+        "receipt": receipt,
+        "notes": {
+            "certificate_id": cert["certificate_id"],
+            "student_name": cert.get("student_name", ""),
+            "domain": cert.get("domain", ""),
+        },
+    })
+    # Track the order on the cert document so /verify can be quickly reconciled
+    await db.certificates.update_one(
+        {"id": cert["id"]},
+        {"$set": {"razorpay_order_id": order["id"], "order_created_at": now_utc().isoformat()}},
+    )
+    return {
+        "order_id": order["id"],
+        "amount": order["amount"],
+        "currency": order["currency"],
+        "key_id": RAZORPAY_KEY_ID,
+        "certificate_id": cert["certificate_id"],
+        "student_name": cert.get("student_name", ""),
+        "student_email": cert.get("student_email", ""),
+    }
+
+
+@api.post("/payments/verify")
+async def verify_payment(payload: PaymentVerifyIn):
+    if not razorpay_client:
+        raise HTTPException(503, "Payments are not configured")
+    cert = await db.certificates.find_one({"certificate_id": payload.certificate_id.upper().strip()})
+    if not cert:
+        raise HTTPException(404, "Certificate not found")
+    # HMAC SHA256 verification per Razorpay spec
+    body = f"{payload.razorpay_order_id}|{payload.razorpay_payment_id}".encode("utf-8")
+    expected = hmac.new(
+        RAZORPAY_KEY_SECRET.encode("utf-8"), body, hashlib.sha256
+    ).hexdigest()
+    if not hmac.compare_digest(expected, payload.razorpay_signature):
+        raise HTTPException(400, "Payment signature verification failed")
+
+    await db.certificates.update_one(
+        {"id": cert["id"]},
+        {
+            "$set": {
+                "paid": True,
+                "paid_at": now_utc().isoformat(),
+                "razorpay_payment_id": payload.razorpay_payment_id,
+                "razorpay_signature": payload.razorpay_signature,
+                "payment_method": "razorpay",
+            }
+        },
+    )
+
+    # Confirmation email
+    if cert.get("student_email"):
+        cert_html = (
+            f"<p>Payment received, <b>{cert.get('student_name')}</b>! Your certificate is now unlocked and verifiable.</p>"
+            f"<div style='background:#f9fafb;border-left:3px solid #16a34a;padding:14px 18px;margin:14px 0;'>"
+            f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Certificate ID</div>"
+            f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{cert.get('certificate_id')}</div>"
+            f"</div>"
+            f"<p>You can now download the PDF and verify it at any time using the public portal.</p>"
+        )
+        send_email_async(
+            cert["student_email"],
+            f"Payment received — your certificate {cert.get('certificate_id')} is unlocked",
+            render_email_template(
+                title="Certificate unlocked",
+                preheader="Your payment was received. Your certificate is now verifiable.",
+                body_html=cert_html,
+                cta_label="View your certificate",
+                cta_url=f"{os.environ.get('FRONTEND_URL','')}/verify-certificate?id={cert.get('certificate_id')}",
+            ),
+        )
+    return {"ok": True, "certificate_id": cert.get("certificate_id")}
+
+
+@api.post("/payments/webhook")
+async def razorpay_webhook(request: Request):
+    """Optional webhook for redundancy — Razorpay POSTs payment events here."""
+    payload_bytes = await request.body()
+    signature = request.headers.get("X-Razorpay-Signature", "")
+    if RAZORPAY_WEBHOOK_SECRET:
+        expected = hmac.new(
+            RAZORPAY_WEBHOOK_SECRET.encode("utf-8"), payload_bytes, hashlib.sha256
+        ).hexdigest()
+        if not hmac.compare_digest(expected, signature):
+            raise HTTPException(400, "Invalid webhook signature")
+    try:
+        import json as _json
+        event = _json.loads(payload_bytes.decode("utf-8"))
+        if event.get("event") in ("payment.captured", "order.paid"):
+            payment = event.get("payload", {}).get("payment", {}).get("entity", {})
+            notes = payment.get("notes", {})
+            cert_id = notes.get("certificate_id")
+            if cert_id:
+                await db.certificates.update_one(
+                    {"certificate_id": cert_id},
+                    {"$set": {
+                        "paid": True,
+                        "paid_at": now_utc().isoformat(),
+                        "razorpay_payment_id": payment.get("id"),
+                        "payment_method": "razorpay-webhook",
+                    }},
+                )
+    except Exception as e:
+        logger.warning(f"webhook parse failed: {e}")
+    return {"received": True}
 
 
 # ---------------------------------------------------------------------------
@@ -1549,11 +1893,46 @@ async def list_offer_letters(_: dict = Depends(require_admin)):
 
 @api.post("/admin/offer-letters")
 async def create_offer_letter(payload: OfferLetterIn, _: dict = Depends(require_admin)):
+    # If linked to an application, prevent duplicate offer letters per application
+    if payload.application_id:
+        existing = await db.offer_letters.find_one({"application_id": payload.application_id})
+        if existing:
+            raise HTTPException(409, "An offer letter already exists for this application")
+
     doc = payload.model_dump()
     doc["id"] = new_id()
     doc["offer_id"] = f"CWT-OL-{datetime.now(COMPANY_TZ).strftime('%Y%m')}-{secrets.token_hex(3).upper()}"
     doc["created_at"] = now_utc().isoformat()
     await db.offer_letters.insert_one(doc)
+
+    # Move the linked application along the pipeline so it's no longer eligible
+    if payload.application_id:
+        await db.internship_applications.update_one(
+            {"application_id": payload.application_id},
+            {"$set": {"status": "offer_issued", "offer_id": doc["offer_id"]}},
+        )
+
+    # Notify the student (if email present)
+    if payload.student_email:
+        ol_html = (
+            f"<p>Hi <b>{payload.student_name}</b>,</p>"
+            f"<p>Congratulations! Your offer letter for the <b>{payload.domain}</b> internship at Chand Web Technology has been generated.</p>"
+            f"<div style='background:#f9fafb;border-left:3px solid #002FA7;padding:14px 18px;margin:14px 0;'>"
+            f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Offer ID</div>"
+            f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{doc['offer_id']}</div>"
+            f"</div>"
+            f"<p>Our team will share the printed/PDF offer letter shortly. After you complete the internship, your completion certificate will be issued from this offer.</p>"
+        )
+        send_email_async(
+            payload.student_email,
+            f"Offer Letter — {payload.domain} Internship · {doc['offer_id']}",
+            render_email_template(
+                title="Your offer letter is ready",
+                preheader=f"{payload.domain} internship offer letter has been generated.",
+                body_html=ol_html,
+            ),
+        )
+
     doc.pop("_id", None)
     return doc
 

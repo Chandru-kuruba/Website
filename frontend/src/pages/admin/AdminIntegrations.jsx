@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { CheckCircle2, XCircle, Link as LinkIcon, AlertTriangle, Copy } from "lucide-react";
+import { CheckCircle2, XCircle, Link as LinkIcon, AlertTriangle, Copy, Save, Loader2, Plus, X } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 
 export default function AdminIntegrations() {
@@ -174,14 +174,169 @@ export default function AdminIntegrations() {
         {/* Future placeholders */}
         <div className="bg-[#0A0A0A] border border-white/10 p-6 opacity-70" data-testid="future-card">
           <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-white/40">/ Coming next</div>
-          <div className="font-display text-2xl font-bold mt-2">WhatsApp · Stripe · GA4</div>
+          <div className="font-display text-2xl font-bold mt-2">WhatsApp · GA4</div>
           <p className="text-sm text-white/60 mt-2 leading-relaxed">
-            Twilio/Meta WhatsApp for instant booking pings; Stripe for paid plans; GA4 for behavior cohorts. Wire when ready.
+            Twilio/Meta WhatsApp for instant booking pings; GA4 for behavior cohorts. Wire when ready.
           </p>
           <div className="mt-4 inline-flex items-center gap-2 text-sm text-white/40">
             <XCircle className="w-4 h-4" /> Not configured
           </div>
         </div>
+      </div>
+
+      {/* Razorpay + Certificate Pricing — full-width, lots of controls */}
+      <div className="mt-8">
+        <CertPricingCard />
+      </div>
+    </div>
+  );
+}
+
+function CertPricingCard() {
+  const [pricing, setPricing] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api
+      .get("/admin/settings/certificate-pricing")
+      .then(({ data }) => setPricing(data))
+      .catch(() => {});
+  }, []);
+
+  if (!pricing) {
+    return <div className="bg-[#0A0A0A] border border-white/10 p-6 text-white/40 font-mono-tag">Loading certificate pricing…</div>;
+  }
+
+  const updateFeature = (i, v) =>
+    setPricing({ ...pricing, features: pricing.features.map((f, idx) => (idx === i ? v : f)) });
+  const removeFeature = (i) =>
+    setPricing({ ...pricing, features: pricing.features.filter((_, idx) => idx !== i) });
+  const addFeature = () =>
+    setPricing({ ...pricing, features: [...pricing.features, ""] });
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const cleaned = {
+        ...pricing,
+        amount_inr: Math.max(1, parseInt(pricing.amount_inr, 10) || 0),
+        features: pricing.features.map((f) => (f || "").trim()).filter(Boolean),
+      };
+      await api.put("/admin/settings/certificate-pricing", cleaned);
+      setPricing(cleaned);
+      toast.success("Pricing updated");
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="bg-[#0A0A0A] border border-white/10 p-6" data-testid="razorpay-card">
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#E53935]">/ Certificate Pricing · Razorpay</div>
+          <div className="font-display text-2xl font-bold mt-2">Pay-to-unlock certificates</div>
+          <p className="text-sm text-white/60 mt-2 leading-relaxed max-w-3xl">
+            Students see this copy on the public verify page when their certificate is locked. After a successful Razorpay payment the certificate auto-unlocks and a confirmation email goes out.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 text-xs font-mono-tag bg-green-500/20 text-green-300 px-3 py-1">
+          <CheckCircle2 className="w-3 h-3" /> LIVE MODE
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-6">
+        <div className="md:col-span-1">
+          <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1 block">Amount (INR)</label>
+          <div className="flex items-center gap-2">
+            <span className="text-white/40 font-mono-tag">₹</span>
+            <input
+              type="number"
+              min="1"
+              value={pricing.amount_inr}
+              onChange={(e) => setPricing({ ...pricing, amount_inr: e.target.value })}
+              data-testid="cert-price-amount"
+              className="bg-black border border-white/10 text-white px-3 py-2.5 text-lg font-bold focus:outline-none focus:border-[#002FA7] w-full"
+            />
+          </div>
+          <p className="text-[10px] font-mono-tag text-white/40 mt-1">Charged once per certificate</p>
+        </div>
+
+        <div className="md:col-span-2">
+          <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1 block">Headline title</label>
+          <input
+            value={pricing.title}
+            onChange={(e) => setPricing({ ...pricing, title: e.target.value })}
+            data-testid="cert-price-title"
+            className="bg-black border border-white/10 text-white px-3 py-2.5 text-sm focus:outline-none focus:border-[#002FA7] w-full"
+          />
+        </div>
+
+        <div className="md:col-span-3">
+          <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1 block">Subtitle / value pitch</label>
+          <textarea
+            value={pricing.subtitle}
+            onChange={(e) => setPricing({ ...pricing, subtitle: e.target.value })}
+            rows={2}
+            data-testid="cert-price-subtitle"
+            className="bg-black border border-white/10 text-white px-3 py-2.5 text-sm focus:outline-none focus:border-[#002FA7] w-full"
+          />
+        </div>
+
+        <div className="md:col-span-3">
+          <div className="flex items-center justify-between mb-2">
+            <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60">What's included (bullet list)</label>
+            <button
+              type="button"
+              onClick={addFeature}
+              data-testid="cert-price-add-feature"
+              className="inline-flex items-center gap-1 text-xs font-mono-tag text-[#4FA3FF] hover:text-white"
+            >
+              <Plus className="w-3 h-3" /> Add bullet
+            </button>
+          </div>
+          <div className="space-y-2">
+            {pricing.features.map((f, i) => (
+              <div key={i} className="flex items-center gap-2" data-testid={`cert-price-feature-${i}`}>
+                <input
+                  value={f}
+                  onChange={(e) => updateFeature(i, e.target.value)}
+                  placeholder="e.g. Verifiable certificate with QR code"
+                  className="bg-black border border-white/10 text-white px-3 py-2 text-sm focus:outline-none focus:border-[#002FA7] flex-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeFeature(i)}
+                  data-testid={`cert-price-remove-feature-${i}`}
+                  className="text-white/40 hover:text-[#E53935] p-2"
+                  aria-label="Remove bullet"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-6 border-t border-white/10 pt-5 flex items-center justify-between gap-3 flex-wrap">
+        <div className="text-[11px] font-mono-tag text-white/40 leading-relaxed max-w-2xl">
+          Razorpay live keys are set via backend env (<span className="text-white/60">RAZORPAY_KEY_ID</span> /
+          <span className="text-white/60"> RAZORPAY_KEY_SECRET</span>). Webhook URL:{" "}
+          <span className="text-[#9bb3ff]">/api/payments/webhook</span> — add{" "}
+          <span className="text-white/60">RAZORPAY_WEBHOOK_SECRET</span> to enable signature verification.
+        </div>
+        <button
+          onClick={save}
+          disabled={saving}
+          data-testid="cert-price-save"
+          className="inline-flex items-center gap-2 bg-[#E53935] text-white px-5 py-2.5 text-sm hover:bg-[#b9211c] disabled:opacity-50 transition-colors duration-200"
+        >
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          {saving ? "Saving…" : "Save Pricing"}
+        </button>
       </div>
     </div>
   );

@@ -1,21 +1,32 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Plus, Trash2, Printer, FileText, Settings } from "lucide-react";
+import { Plus, Trash2, Printer, FileText, Settings, Link2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import SvgTemplateEditor from "../../components/SvgTemplateEditor";
 import DocPrintPreview from "../../components/DocPrintPreview";
 import { extractPlaceholders, extractPlaceholdersFromPages } from "../../components/SvgRenderer";
 import { INTERNSHIP_DOMAINS } from "../../lib/constants";
 
-// Tokens that are auto-derived. Everything else (any custom {{key}} in the SVG)
-// is asked for as a free-form input.
-const AUTO_KEYS = new Set(["name", "domain", "id", "offer_id", "issue_date"]);
+// Tokens that we already wire up automatically. Anything else (custom
+// {{key}} in the SVG) gets a free-form input.
+const AUTO_KEYS = new Set([
+  "name", "domain", "id", "offer_id", "issue_date",
+  "stipend", "allowance", "acceptance_date",
+  "start_date", "end_date", "from_date", "till_date", "duration",
+]);
 
 const EMPTY = {
+  application_id: "",
   student_name: "",
+  student_email: "",
   domain: INTERNSHIP_DOMAINS[0] || "",
   issue_date: new Date().toISOString().slice(0, 10),
+  stipend: "",
+  allowance: "",
+  acceptance_date: "",
+  start_date: "",
+  end_date: "",
   extra_fields: {},
   notes: "",
 };
@@ -23,18 +34,29 @@ const EMPTY = {
 export default function AdminOfferLetters() {
   const [tab, setTab] = useState("issued");
   const [rows, setRows] = useState([]);
+  const [eligibleApps, setEligibleApps] = useState([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
-  const [extraInputs, setExtraInputs] = useState({}); // { from_date: "...", till_date: "...", duration: "..." }
+  const [extraInputs, setExtraInputs] = useState({});
 
   const [templateSvg, setTemplateSvg] = useState("");
   const [templatePages, setTemplatePages] = useState([]);
   const [previewLetter, setPreviewLetter] = useState(null);
 
-  const load = () => api.get("/admin/offer-letters").then(({ data }) => setRows(data)).catch(() => {});
+  const load = async () => {
+    try {
+      const [olRes, appRes] = await Promise.all([
+        api.get("/admin/offer-letters"),
+        api.get("/admin/internships/eligible-for-offer-letter"),
+      ]);
+      setRows(olRes.data || []);
+      setEligibleApps(appRes.data || []);
+    } catch (e) {
+      // silent
+    }
+  };
   useEffect(() => { load(); }, []);
 
-  // Load template up-front so the form knows what extra fields to ask for.
   useEffect(() => {
     api.get("/admin/doc-templates/offer_letter")
       .then(({ data }) => {
@@ -53,6 +75,22 @@ export default function AdminOfferLetters() {
     [placeholders]
   );
 
+  const selectApplication = (app_id) => {
+    if (!app_id) {
+      setForm((f) => ({ ...f, application_id: "" }));
+      return;
+    }
+    const app = eligibleApps.find((a) => a.application_id === app_id);
+    if (!app) return;
+    setForm((f) => ({
+      ...f,
+      application_id: app.application_id,
+      student_name: app.name || "",
+      student_email: app.email || "",
+      domain: INTERNSHIP_DOMAINS.includes(app.domain) ? app.domain : INTERNSHIP_DOMAINS[0],
+    }));
+  };
+
   const formatDate = (s) => {
     if (!s) return "";
     const d = new Date(s);
@@ -67,9 +105,15 @@ export default function AdminOfferLetters() {
       id: l.offer_id || "",
       offer_id: l.offer_id || "",
       issue_date: formatDate(l.issue_date),
+      stipend: l.stipend || "",
+      allowance: l.allowance || "",
+      acceptance_date: formatDate(l.acceptance_date),
+      start_date: formatDate(l.start_date),
+      end_date: formatDate(l.end_date),
+      from_date: formatDate(l.start_date),
+      till_date: formatDate(l.end_date),
       ...(l.extra_fields || {}),
     };
-    // friendly date formatting for any *date* extra key
     Object.keys(v).forEach((k) => {
       if (/date/i.test(k) && v[k] && /^\d{4}-\d{2}-\d{2}/.test(String(v[k]))) {
         v[k] = formatDate(v[k]);
@@ -83,6 +127,7 @@ export default function AdminOfferLetters() {
     try {
       const payload = {
         ...form,
+        application_id: form.application_id || null,
         extra_fields: { ...(form.extra_fields || {}), ...extraInputs },
       };
       const { data } = await api.post("/admin/offer-letters", payload);
@@ -158,7 +203,34 @@ export default function AdminOfferLetters() {
               className="bg-[#0A0A0A] border border-white/10 p-6 mb-8 grid grid-cols-1 md:grid-cols-2 gap-4"
               data-testid="ol-form"
             >
+              {/* Application dropdown — drives the pipeline */}
+              <div className="md:col-span-2 flex flex-col">
+                <label className="text-xs font-mono-tag uppercase tracking-widest text-[#E53935] mb-1 flex items-center gap-2">
+                  <Link2 className="w-3 h-3" /> Link to Internship Application (auto-fills student details)
+                </label>
+                <select
+                  value={form.application_id}
+                  onChange={(e) => selectApplication(e.target.value)}
+                  data-testid="ol-link-app"
+                  className="bg-[#0A0A0A] border border-white/10 text-white px-3 py-2.5 text-sm focus:outline-none focus:border-[#002FA7]"
+                >
+                  <option value="">— No link (manual entry) —</option>
+                  {eligibleApps.map((a) => (
+                    <option key={a.application_id} value={a.application_id}>
+                      {a.application_id} — {a.name} ({a.domain})
+                    </option>
+                  ))}
+                </select>
+                {form.application_id && (
+                  <div className="text-xs text-white/40 font-mono-tag mt-2">
+                    Application <span className="text-[#E53935]">{form.application_id}</span> will move to{" "}
+                    <span className="text-[#4FA3FF]">offer_issued</span> after saving.
+                  </div>
+                )}
+              </div>
+
               <In label="Student Name *" required value={form.student_name} onChange={(v) => setForm({ ...form, student_name: v })} testid="ol-name" />
+              <In label="Student Email" type="email" value={form.student_email} onChange={(v) => setForm({ ...form, student_email: v })} testid="ol-email" />
               <div className="flex flex-col">
                 <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">Domain *</label>
                 <select
@@ -171,6 +243,13 @@ export default function AdminOfferLetters() {
                 </select>
               </div>
               <In label="Issue Date *" type="date" required value={form.issue_date} onChange={(v) => setForm({ ...form, issue_date: v })} testid="ol-issue-date" />
+              <In label="Start Date" type="date" value={form.start_date} onChange={(v) => setForm({ ...form, start_date: v })} testid="ol-start-date" />
+              <In label="End Date" type="date" value={form.end_date} onChange={(v) => setForm({ ...form, end_date: v })} testid="ol-end-date" />
+
+              {/* New explicit fields the user asked for */}
+              <In label="{{stipend}} — e.g. ₹10,000 / month" value={form.stipend} onChange={(v) => setForm({ ...form, stipend: v })} testid="ol-stipend" />
+              <In label="{{allowance}} — e.g. Internet ₹500" value={form.allowance} onChange={(v) => setForm({ ...form, allowance: v })} testid="ol-allowance" />
+              <In label="{{acceptance_date}} — last date to accept" type="date" value={form.acceptance_date} onChange={(v) => setForm({ ...form, acceptance_date: v })} testid="ol-acceptance-date" />
 
               {/* Dynamic fields from template placeholders */}
               {extraKeys.length > 0 && (

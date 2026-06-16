@@ -53,6 +53,35 @@ function normalizeSvgInput(text) {
 
 const BLANK_PAGE = { background_b64: "", svg: "" };
 
+// Reference list of common placeholders the admin can drop into the SVG
+// overlay. Shown as click-to-copy chips in the editor.
+const COMMON_PLACEHOLDERS = {
+  certificate: [
+    { tag: "STUDENT_NAME", desc: "Full student name" },
+    { tag: "INTERNSHIP_DOMAIN", desc: "Internship domain / track" },
+    { tag: "CERTIFICATE_ID", desc: "Unique certificate ID" },
+    { tag: "START_DATE", desc: "Internship start date" },
+    { tag: "END_DATE", desc: "Internship end / completion date" },
+    { tag: "ISSUE_DATE", desc: "Certificate issue date" },
+    { tag: "QR_CODE", desc: "Verification QR (use inside <image href>)" },
+    { tag: "duration", desc: "Internship duration label" },
+  ],
+  offer_letter: [
+    { tag: "name", desc: "Student full name" },
+    { tag: "domain", desc: "Internship domain / track" },
+    { tag: "offer_id", desc: "Unique offer letter ID" },
+    { tag: "id", desc: "Alias of offer_id" },
+    { tag: "issue_date", desc: "Date the offer was issued" },
+    { tag: "start_date", desc: "Internship start date" },
+    { tag: "end_date", desc: "Internship end date" },
+    { tag: "stipend", desc: "Monthly stipend (e.g. ₹5,000)" },
+    { tag: "allowance", desc: "Allowance / perks" },
+    { tag: "acceptance_date", desc: "Last date to accept the offer" },
+    { tag: "from_date", desc: "Alias of start_date" },
+    { tag: "till_date", desc: "Alias of end_date" },
+  ],
+};
+
 // type: 'certificate' | 'offer_letter'
 // certificate => single page only; offer_letter => unlimited pages
 export default function SvgTemplateEditor({ type }) {
@@ -83,6 +112,19 @@ export default function SvgTemplateEditor({ type }) {
   }, [type]);
 
   const placeholders = useMemo(() => extractPlaceholdersFromPages(pages), [pages]);
+  const commonTags = COMMON_PLACEHOLDERS[type] || [];
+
+  const copyTag = (tag) => {
+    const token = `{{${tag}}}`;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(token).then(
+        () => toast.success(`Copied ${token}`),
+        () => toast.message(`Use ${token} in your SVG`),
+      );
+    } else {
+      toast.message(`Use ${token} in your SVG`);
+    }
+  };
 
   const updatePage = (idx, patch) =>
     setPages((prev) => prev.map((p, i) => (i === idx ? { ...p, ...patch } : p)));
@@ -190,6 +232,36 @@ export default function SvgTemplateEditor({ type }) {
               : "Certificates are single-page only."}
           </p>
         </div>
+
+        {commonTags.length > 0 && (
+          <div className="bg-[#0A0A0A] border border-white/10 p-5" data-testid="svg-tag-reference">
+            <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#4FA3FF] mb-3">
+              / Available placeholders — click to copy
+            </div>
+            <div className="flex flex-wrap gap-2" data-testid="svg-tag-chips">
+              {commonTags.map((t) => (
+                <button
+                  type="button"
+                  key={t.tag}
+                  onClick={() => copyTag(t.tag)}
+                  data-testid={`svg-tag-${t.tag}`}
+                  title={t.desc}
+                  className="group inline-flex flex-col items-start gap-0.5 border border-white/10 bg-black/30 hover:border-[#4FA3FF] hover:bg-[#4FA3FF]/10 transition-colors duration-200 px-3 py-2 text-left"
+                >
+                  <span className="font-mono text-[12px] text-[#4FA3FF] group-hover:text-white">
+                    {"{{"}{t.tag}{"}}"}
+                  </span>
+                  <span className="text-[10px] text-white/40 font-mono-tag">{t.desc}</span>
+                </button>
+              ))}
+            </div>
+            <p className="text-[10px] text-white/40 font-mono-tag mt-3">
+              Drop any of these tokens into your SVG{" "}
+              <span className="text-white/60">&lt;text&gt;</span> elements — values get filled when
+              the {type === "certificate" ? "certificate" : "offer letter"} is issued.
+            </p>
+          </div>
+        )}
 
         {pages.map((page, idx) => (
           <PageCard

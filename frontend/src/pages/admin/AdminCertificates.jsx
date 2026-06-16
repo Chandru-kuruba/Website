@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Trash2, Plus, Link2, Printer } from "lucide-react";
+import { Trash2, Plus, Link2, Printer, Lock, CheckCircle2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import { INTERNSHIP_DOMAINS } from "../../lib/constants";
 import DocPrintPreview from "../../components/DocPrintPreview";
 
 const EMPTY = {
   application_id: "",
+  offer_id: "",
   student_name: "",
   student_email: "",
   domain: INTERNSHIP_DOMAINS[0],
@@ -17,11 +18,12 @@ const EMPTY = {
   letter_recommendation: false,
   letter_appreciation: false,
   certificate_url: "",
+  require_payment: true,
 };
 
 export default function AdminCertificates() {
   const [rows, setRows] = useState([]);
-  const [applications, setApplications] = useState([]);
+  const [eligibleOffers, setEligibleOffers] = useState([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const [previewCert, setPreviewCert] = useState(null);
@@ -29,12 +31,12 @@ export default function AdminCertificates() {
   const [templatePages, setTemplatePages] = useState([]);
 
   const load = async () => {
-    const [certsRes, appsRes] = await Promise.all([
+    const [certsRes, offersRes] = await Promise.all([
       api.get("/admin/certificates"),
-      api.get("/admin/internships"),
+      api.get("/admin/offer-letters/eligible-for-certificate"),
     ]);
     setRows(certsRes.data || []);
-    setApplications(appsRes.data || []);
+    setEligibleOffers(offersRes.data || []);
   };
 
   useEffect(() => { load().catch(() => {}); }, []);
@@ -81,26 +83,29 @@ export default function AdminCertificates() {
   const verifyUrl = (c) =>
     `${window.location.origin}/verify-certificate?id=${encodeURIComponent(c.certificate_id || "")}`;
 
-  // Build a set of application_ids that already have certificates
-  const certifiedAppIds = new Set(
-    rows.filter((c) => c.application_id).map((c) => c.application_id)
+  // Build a set of offer_ids that already have certificates
+  const certifiedOfferIds = new Set(
+    rows.filter((c) => c.offer_id).map((c) => c.offer_id)
   );
-  const eligibleApps = applications.filter((a) => !certifiedAppIds.has(a.application_id));
+  const eligibleOffersFiltered = eligibleOffers.filter((o) => !certifiedOfferIds.has(o.offer_id));
 
-  // When admin selects an application, auto-fill student info
-  const selectApplication = (app_id) => {
-    if (!app_id) {
+  // When admin selects an offer letter, auto-fill student info + dates
+  const selectOffer = (offer_id) => {
+    if (!offer_id) {
       setForm({ ...EMPTY });
       return;
     }
-    const app = applications.find((a) => a.application_id === app_id);
-    if (!app) return;
+    const o = eligibleOffers.find((x) => x.offer_id === offer_id);
+    if (!o) return;
     setForm((f) => ({
       ...f,
-      application_id: app.application_id,
-      student_name: app.name || "",
-      student_email: app.email || "",
-      domain: INTERNSHIP_DOMAINS.includes(app.domain) ? app.domain : INTERNSHIP_DOMAINS[0],
+      offer_id: o.offer_id,
+      application_id: o.application_id || "",
+      student_name: o.student_name || "",
+      student_email: o.student_email || "",
+      domain: INTERNSHIP_DOMAINS.includes(o.domain) ? o.domain : INTERNSHIP_DOMAINS[0],
+      start_date: o.start_date || f.start_date,
+      completion_date: o.end_date || f.completion_date,
     }));
   };
 
@@ -109,6 +114,7 @@ export default function AdminCertificates() {
     try {
       const payload = { ...form };
       if (!payload.application_id) delete payload.application_id;
+      if (!payload.offer_id) delete payload.offer_id;
       await api.post("/admin/certificates", payload);
       toast.success("Certificate issued");
       setOpen(false);
@@ -116,6 +122,17 @@ export default function AdminCertificates() {
       load();
     } catch (e2) {
       toast.error(formatApiError(e2.response?.data?.detail) || e2.message);
+    }
+  };
+
+  const markPaid = async (id) => {
+    if (!window.confirm("Mark this certificate as paid (manual override)?")) return;
+    try {
+      await api.post(`/admin/certificates/${id}/mark-paid`);
+      toast.success("Marked paid · certificate unlocked");
+      load();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || e.message);
     }
   };
 
@@ -136,27 +153,30 @@ export default function AdminCertificates() {
 
       {open && (
         <form onSubmit={submit} className="bg-[#0A0A0A] border border-white/10 p-6 mb-8 grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="cert-form">
-          {/* Application dropdown */}
+          {/* Offer Letter dropdown (preferred entry) */}
           <div className="md:col-span-2 flex flex-col">
             <label className="text-xs font-mono-tag uppercase tracking-widest text-[#E53935] mb-1 flex items-center gap-2">
-              <Link2 className="w-3 h-3" /> Link to Internship Application (auto-fills + reuses application ID as certificate ID)
+              <Link2 className="w-3 h-3" /> Link to Offer Letter (issue completion certificate for an issued offer)
             </label>
             <select
-              value={form.application_id}
-              onChange={(e) => selectApplication(e.target.value)}
-              data-testid="cert-link-app"
+              value={form.offer_id}
+              onChange={(e) => selectOffer(e.target.value)}
+              data-testid="cert-link-offer"
               className="bg-[#0A0A0A] border border-white/10 px-3 py-2.5 text-sm focus:outline-none focus:border-[#002FA7]"
             >
-              <option value="">— No link (auto-generate CWT2026-NNNN) —</option>
-              {eligibleApps.map((a) => (
-                <option key={a.application_id} value={a.application_id}>
-                  {a.application_id} — {a.name} ({a.domain})
+              <option value="">— No link (manual / standalone certificate) —</option>
+              {eligibleOffersFiltered.map((o) => (
+                <option key={o.offer_id} value={o.offer_id}>
+                  {o.offer_id} — {o.student_name} ({o.domain})
                 </option>
               ))}
             </select>
-            {form.application_id && (
+            {form.offer_id && (
               <div className="text-xs text-white/40 font-mono-tag mt-2">
-                Certificate ID will be set to: <span className="text-[#E53935]">{form.application_id}</span>
+                Student auto-filled from offer letter <span className="text-[#E53935]">{form.offer_id}</span>.
+                {form.application_id && (
+                  <> Cert ID will be set to <span className="text-[#E53935]">{form.application_id}</span>.</>
+                )}
               </div>
             )}
           </div>
@@ -200,6 +220,26 @@ export default function AdminCertificates() {
             </div>
           </div>
 
+          {/* Payment-gating toggle */}
+          <div className="md:col-span-2">
+            <label className="flex items-start gap-3 bg-[#E53935]/5 border border-[#E53935]/20 px-4 py-3 text-sm cursor-pointer hover:border-[#E53935] transition-colors duration-200">
+              <input
+                type="checkbox"
+                checked={form.require_payment}
+                onChange={(e) => setForm({ ...form, require_payment: e.target.checked })}
+                data-testid="cert-require-payment"
+                className="accent-[#E53935] mt-0.5"
+              />
+              <div>
+                <div className="text-white font-medium">Require payment to unlock certificate</div>
+                <div className="text-xs text-white/50 font-mono-tag mt-0.5">
+                  Student receives a "Get your certificate" email with a Razorpay payment link.
+                  Certificate stays hidden on the public verify page until paid.
+                </div>
+              </div>
+            </label>
+          </div>
+
           <div className="md:col-span-2 flex gap-2">
             <button type="submit" data-testid="cert-submit" className="bg-[#002FA7] px-5 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200">Issue Certificate</button>
             <button type="button" onClick={() => { setOpen(false); setForm(EMPTY); }} className="border border-white/10 px-5 py-2 text-sm">Cancel</button>
@@ -210,17 +250,26 @@ export default function AdminCertificates() {
       <div className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
         <table className="w-full text-sm" data-testid="cert-table">
           <thead className="bg-white/5">
-            <tr><Th>Cert ID</Th><Th>Student</Th><Th>Domain</Th><Th>Duration</Th><Th>Completion</Th><Th>Extras</Th><Th></Th></tr>
+            <tr><Th>Cert ID</Th><Th>Student</Th><Th>Domain</Th><Th>Status</Th><Th>Extras</Th><Th></Th></tr>
           </thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={7} className="p-6 text-center text-white/40 font-mono-tag">No certificates yet.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-white/40 font-mono-tag">No certificates yet.</td></tr>}
             {rows.map((c) => (
               <tr key={c.id} className="border-t border-white/10" data-testid={`cert-row-${c.id}`}>
                 <Td className="font-mono-tag text-[#E53935]">{c.certificate_id}</Td>
                 <Td>{c.student_name}</Td>
                 <Td>{c.domain}</Td>
-                <Td>{c.duration}</Td>
-                <Td className="font-mono-tag text-xs">{c.completion_date}</Td>
+                <Td>
+                  {c.require_payment === false || c.paid ? (
+                    <span className="inline-flex items-center gap-1 bg-green-500/20 text-green-300 text-[10px] font-mono-tag px-2 py-1">
+                      <CheckCircle2 className="w-3 h-3" /> {c.paid ? "PAID" : "FREE"}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 bg-[#E53935]/20 text-[#ffaba8] text-[10px] font-mono-tag px-2 py-1">
+                      <Lock className="w-3 h-3" /> LOCKED · ₹{c.amount_inr || 499}
+                    </span>
+                  )}
+                </Td>
                 <Td>
                   <div className="flex gap-1 flex-wrap">
                     {c.letter_recommendation && <span className="bg-[#002FA7]/30 text-[#9bb3ff] text-[10px] font-mono-tag px-2 py-0.5">LOR</span>}
@@ -228,6 +277,15 @@ export default function AdminCertificates() {
                   </div>
                 </Td>
                 <Td><div className="flex items-center gap-3">
+                  {c.require_payment && !c.paid && (
+                    <button
+                      onClick={() => markPaid(c.id)}
+                      data-testid={`cert-mark-paid-${c.id}`}
+                      className="text-white/60 hover:text-green-400 inline-flex items-center gap-1 text-xs"
+                    >
+                      <CheckCircle2 className="w-4 h-4" /> Mark Paid
+                    </button>
+                  )}
                   <button
                     onClick={() => setPreviewCert(c)}
                     data-testid={`cert-print-${c.id}`}
