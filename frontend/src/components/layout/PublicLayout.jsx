@@ -40,11 +40,9 @@ export default function PublicLayout() {
 
       <header className="sticky top-0 z-40 glass" data-testid="public-header">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 h-16 flex items-center justify-between">
-          <Link to="/" data-testid="brand-link" className="flex items-center gap-2">
-            <div className="w-7 h-7 bg-[#002FA7] flex items-center justify-center">
-              <span className="font-display text-white font-bold text-sm">C</span>
-            </div>
-            <span className="font-display font-bold tracking-tight">Chand<span className="text-[#002FA7]">.</span>WebTech</span>
+          <Link to="/" data-testid="brand-link" className="flex items-center gap-2.5">
+            <img src={COMPANY.logo} alt="Chand Web Technology" className="h-8 w-auto" />
+            <span className="font-display font-bold tracking-tight hidden sm:inline">Chand<span className="text-[#002FA7]">.</span>WebTech</span>
           </Link>
           <nav className="hidden lg:flex items-center gap-1">
             {NAV.map((n) => (
@@ -104,10 +102,8 @@ export default function PublicLayout() {
       <footer className="border-t border-border bg-[#0A0A0A] text-white mt-24" data-testid="public-footer">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-16 grid grid-cols-1 md:grid-cols-12 gap-10">
           <div className="md:col-span-4">
-            <div className="flex items-center gap-2 mb-4">
-              <div className="w-7 h-7 bg-[#002FA7] flex items-center justify-center">
-                <span className="font-display text-white font-bold text-sm">C</span>
-              </div>
+            <div className="flex items-center gap-2.5 mb-4">
+              <img src={COMPANY.logo} alt="Chand Web Technology" className="h-9 w-auto bg-white/10 p-1" />
               <span className="font-display font-bold tracking-tight">{COMPANY.name}</span>
             </div>
             <p className="text-sm text-white/70 max-w-md leading-relaxed">{COMPANY.description}</p>

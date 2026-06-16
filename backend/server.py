@@ -172,6 +172,98 @@ def sanitize_html(value: str) -> str:
     return bleach.clean(value, tags=ALLOWED_HTML_TAGS, attributes=ALLOWED_HTML_ATTRS, strip=True)
 
 
+def render_email_template(title: str, preheader: str, body_html: str, cta_label: Optional[str] = None, cta_url: Optional[str] = None) -> str:
+    """Render a branded HTML email with logo, body, optional CTA and footer.
+
+    All inline CSS for maximum email-client compatibility.
+    """
+    logo_url = os.environ.get("LOGO_URL", "")
+    public_site = os.environ.get("PUBLIC_SITE_URL", "https://chandwebtechnology.com")
+    cta_html = ""
+    if cta_label and cta_url:
+        cta_html = f"""
+        <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:24px 0;">
+          <tr>
+            <td style="background:#002FA7;border-radius:2px;">
+              <a href="{cta_url}" style="display:inline-block;padding:14px 28px;color:#ffffff;text-decoration:none;font-family:'Helvetica Neue',Arial,sans-serif;font-weight:700;font-size:14px;letter-spacing:0.02em;">{cta_label}</a>
+            </td>
+          </tr>
+        </table>
+        """
+    logo_block = (
+        f'<img src="{logo_url}" alt="Chand Web Technology" width="120" height="auto" style="display:block;max-width:120px;height:auto;border:0;outline:none;text-decoration:none;" />'
+        if logo_url
+        else f'<div style="font-family:Georgia,serif;font-weight:bold;font-size:22px;color:#0A0A0A;">CHAND WEB TECHNOLOGY</div>'
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>{title}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f4f5;font-family:'Helvetica Neue',Arial,sans-serif;color:#111827;">
+<span style="display:none!important;visibility:hidden;opacity:0;color:transparent;height:0;width:0;overflow:hidden;mso-hide:all;">{preheader}</span>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f4f4f5;">
+  <tr>
+    <td align="center" style="padding:32px 16px;">
+      <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;background:#ffffff;border:1px solid #e5e7eb;border-radius:4px;">
+        <!-- Header -->
+        <tr>
+          <td style="padding:28px 32px;border-bottom:1px solid #e5e7eb;background:#ffffff;">
+            <table role="presentation" width="100%"><tr>
+              <td>{logo_block}</td>
+              <td align="right" style="font-family:'Helvetica Neue',Arial,sans-serif;font-size:11px;color:#6b7280;letter-spacing:0.15em;text-transform:uppercase;">CIN U62012KA2025PTC201894</td>
+            </tr></table>
+          </td>
+        </tr>
+        <!-- Body -->
+        <tr>
+          <td style="padding:36px 32px 12px 32px;font-family:'Helvetica Neue',Arial,sans-serif;color:#111827;line-height:1.6;font-size:15px;">
+            <h1 style="margin:0 0 16px 0;font-size:24px;line-height:1.25;font-weight:700;letter-spacing:-0.01em;color:#0A0A0A;">{title}</h1>
+            <div style="color:#374151;">
+              {body_html}
+            </div>
+            {cta_html}
+          </td>
+        </tr>
+        <!-- Divider -->
+        <tr><td style="padding:0 32px;"><div style="height:1px;background:#e5e7eb;"></div></td></tr>
+        <!-- Footer -->
+        <tr>
+          <td style="padding:24px 32px 32px 32px;font-family:'Helvetica Neue',Arial,sans-serif;font-size:12px;color:#6b7280;line-height:1.6;">
+            <div style="font-weight:600;color:#111827;">CHAND WEB TECHNOLOGY PRIVATE LIMITED</div>
+            <div>Karnataka, India · Incorporated 24 April 2025</div>
+            <div style="margin-top:8px;">
+              <a href="mailto:chandru@chandwebtechnology.com" style="color:#002FA7;text-decoration:none;">chandru@chandwebtechnology.com</a>
+              &nbsp;·&nbsp;
+              <a href="{public_site}" style="color:#002FA7;text-decoration:none;">{public_site.replace('https://','').replace('http://','')}</a>
+            </div>
+            <div style="margin-top:14px;color:#9ca3af;font-size:11px;">
+              You received this email because you contacted us or booked a meeting through our website.
+              If this was unexpected, simply reply to this email and we'll sort it out.
+            </div>
+          </td>
+        </tr>
+      </table>
+      <div style="font-family:'Helvetica Neue',Arial,sans-serif;font-size:11px;color:#9ca3af;margin-top:16px;">© {datetime.now().year} CHAND WEB TECHNOLOGY PRIVATE LIMITED · All rights reserved.</div>
+    </td>
+  </tr>
+</table>
+</body>
+</html>"""
+
+
+def html_to_text(html: str) -> str:
+    """Quick HTML -> plain text fallback for the multipart text part."""
+    txt = re.sub(r"<br\s*/?>", "\n", html)
+    txt = re.sub(r"</p>", "\n\n", txt)
+    txt = re.sub(r"<[^>]+>", "", txt)
+    txt = re.sub(r"\n{3,}", "\n\n", txt).strip()
+    return txt
+
+
 def send_email(to_email: str, subject: str, html_body: str, text_body: Optional[str] = None) -> bool:
     smtp_host = os.environ.get("SMTP_HOST", "")
     smtp_port = int(os.environ.get("SMTP_PORT", "587") or 587)
@@ -189,11 +281,18 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: Optional[
     try:
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject
-        msg["From"] = f"{COMPANY_NAME} <{smtp_from}>"
+        msg["From"] = f"Chand Web Technology <{smtp_from}>"
         msg["To"] = to_email
-        if text_body:
-            msg.attach(MIMEText(text_body, "plain"))
-        msg.attach(MIMEText(html_body, "html"))
+        msg["Reply-To"] = "chandru@chandwebtechnology.com"
+        # Better deliverability headers
+        msg["Message-ID"] = f"<{new_id()}@chandwebtechnology.com>"
+        msg["List-Unsubscribe"] = "<mailto:chandru@chandwebtechnology.com?subject=unsubscribe>"
+        msg["X-Mailer"] = "Chand Web Tech Platform"
+        msg["MIME-Version"] = "1.0"
+        # Plain text first (RFC: lowest fidelity first), then HTML — improves spam scores
+        plain = text_body or html_to_text(html_body)
+        msg.attach(MIMEText(plain, "plain", "utf-8"))
+        msg.attach(MIMEText(html_body, "html", "utf-8"))
 
         if use_ssl:
             with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as s:
@@ -471,21 +570,47 @@ async def create_lead(payload: LeadIn, request: Request):
     doc["created_at"] = now_utc().isoformat()
     await db.leads.insert_one(doc)
 
-    # Email to admin
+    # Email to admin (using branded template)
+    admin_body = (
+        f"<p>A new <b>{payload.form_type}</b> lead just came in via the website.</p>"
+        f"<table cellspacing='0' cellpadding='8' style='border-collapse:collapse;width:100%;margin-top:8px;font-size:14px;'>"
+        f"<tr><td style='background:#f9fafb;width:130px;color:#6b7280;'>Name</td><td>{payload.name}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Email</td><td><a href='mailto:{payload.email}' style='color:#002FA7;'>{payload.email}</a></td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Phone</td><td>{payload.phone or '-'}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Company</td><td>{payload.company or '-'}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Country</td><td>{payload.country or '-'}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Industry</td><td>{payload.industry or '-'}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;vertical-align:top;'>Message</td><td>{payload.message}</td></tr>"
+        f"</table>"
+    )
     send_email_async(
         OFFICIAL_EMAIL,
-        f"New {payload.form_type} lead: {payload.name}",
-        f"<h3>New lead received</h3><p><b>Name:</b> {payload.name}<br/><b>Email:</b> {payload.email}<br/>"
-        f"<b>Phone:</b> {payload.phone or '-'}<br/><b>Company:</b> {payload.company or '-'}<br/>"
-        f"<b>Country:</b> {payload.country or '-'}<br/><b>Type:</b> {payload.form_type}<br/>"
-        f"<b>Message:</b><br/>{payload.message}</p>",
+        f"New {payload.form_type} lead — {payload.name}",
+        render_email_template(
+            title=f"New {payload.form_type} lead",
+            preheader=f"{payload.name} just reached out via the {payload.form_type} form.",
+            body_html=admin_body,
+            cta_label="Open Admin Panel",
+            cta_url=f"{os.environ.get('FRONTEND_URL','')}/admin/leads",
+        ),
     )
-    # Email to client
+    # Email to client (branded confirmation)
+    client_body = (
+        f"<p>Hi {payload.name},</p>"
+        f"<p>Thanks for reaching out to <b>CHAND WEB TECHNOLOGY</b>. We received your message and a real human from our team will reply within <b>24 hours</b> (Mon–Sat, 9 AM – 7 PM IST).</p>"
+        f"<p>For something urgent, just reply to this email — it goes directly to our inbox.</p>"
+        f"<p style='margin-top:24px;color:#6b7280;font-size:13px;'>— Team Chand Web Technology<br/>Bengaluru → Worldwide</p>"
+    )
     send_email_async(
         payload.email,
-        f"We received your message — {COMPANY_NAME}",
-        f"<p>Hi {payload.name},</p><p>Thanks for reaching out to {COMPANY_NAME}. "
-        f"Our team will get back to you within 24 hours.</p><p>— Team Chand Web Technology</p>",
+        f"We got your message — Chand Web Technology",
+        render_email_template(
+            title="Thanks for reaching out",
+            preheader="We've received your message and will reply within 24 hours.",
+            body_html=client_body,
+            cta_label="Visit our website",
+            cta_url=os.environ.get("PUBLIC_SITE_URL", "https://chandwebtechnology.com"),
+        ),
     )
     doc.pop("_id", None)
     return {"ok": True, "lead": doc}
@@ -676,28 +801,55 @@ async def book_appointment(payload: AppointmentIn, request: Request):
     doc["google_event_id"] = event_id
     await db.appointments.insert_one(doc)
 
-    # Email to client
-    meeting_html = (
-        f"<p><b>Google Meet Link:</b> <a href='{doc['meeting_link']}'>{doc['meeting_link']}</a></p>"
-        if doc["meeting_link"]
-        else "<p><b>Google Meet Link:</b> We'll send the meeting link in a follow-up email shortly before the call.</p>"
+    # Email to client (branded)
+    meeting_block = (
+        f'<p style="margin-top:8px;"><b>Google Meet Link:</b><br/><a href="{meeting_link}" style="color:#002FA7;word-break:break-all;">{meeting_link}</a></p>'
+        if meeting_link
+        else '<p style="margin-top:8px;color:#6b7280;"><b>Meeting Link:</b> Our team will send the Google Meet link shortly before the call.</p>'
+    )
+    client_html = (
+        f"<p>Hi {payload.name},</p>"
+        f"<p>Your free consultation with <b>Chand Web Technology</b> is confirmed for:</p>"
+        f"<div style='background:#f9fafb;border-left:3px solid #002FA7;padding:14px 18px;margin:14px 0;font-size:16px;'><b>{local_time}</b></div>"
+        f"{meeting_block}"
+        f"<p>We'll send a reminder 24 hours and 1 hour before the meeting. If anything changes on your side, just reply to this email.</p>"
+        f"<p style='margin-top:24px;color:#6b7280;font-size:13px;'>— Chandru &amp; team<br/>Chand Web Technology</p>"
     )
     send_email_async(
         payload.email,
-        f"Your consultation is confirmed — {COMPANY_NAME}",
-        f"<h2>Booking Confirmed</h2><p>Hi {payload.name},</p>"
-        f"<p>Your free consultation is scheduled for <b>{local_time}</b>.</p>"
-        f"{meeting_html}"
-        f"<p>You will receive reminders 24 hours and 1 hour before the meeting.</p>",
+        f"Your consultation is confirmed — {local_time}",
+        render_email_template(
+            title="Booking confirmed",
+            preheader=f"Your 30-min consultation is scheduled for {local_time}",
+            body_html=client_html,
+            cta_label="Add to calendar" if meeting_link else None,
+            cta_url=meeting_link if meeting_link else None,
+        ),
     )
-    # Email to admin
+    # Email to admin (branded)
+    admin_html = (
+        f"<p>A new consultation has just been booked.</p>"
+        f"<table cellspacing='0' cellpadding='8' style='border-collapse:collapse;width:100%;margin-top:8px;font-size:14px;'>"
+        f"<tr><td style='background:#f9fafb;width:130px;color:#6b7280;'>Client</td><td>{payload.name}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Email</td><td><a href='mailto:{payload.email}' style='color:#002FA7;'>{payload.email}</a></td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Phone</td><td>{payload.phone or '-'}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Country</td><td>{payload.country or '-'}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Company</td><td>{payload.company or '-'}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Time</td><td><b>{local_time}</b></td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Topic</td><td>{payload.topic or '-'}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Meet link</td><td>{meeting_link or '(create one before the call)'}</td></tr>"
+        f"</table>"
+    )
     send_email_async(
         OFFICIAL_EMAIL,
-        f"New Booking — {payload.name} ({payload.country or '-'})",
-        f"<p><b>Name:</b> {payload.name}<br/><b>Email:</b> {payload.email}<br/>"
-        f"<b>Country:</b> {payload.country or '-'}<br/><b>Company:</b> {payload.company or '-'}<br/>"
-        f"<b>Time:</b> {local_time}<br/><b>Topic:</b> {payload.topic or '-'}<br/>"
-        f"<b>Meeting Link:</b> {doc['meeting_link'] or '(not set — please create a Google Meet & share with client)'}</p>",
+        f"New booking — {payload.name} ({payload.country or '-'})",
+        render_email_template(
+            title="New consultation booked",
+            preheader=f"{payload.name} just booked a call for {local_time}",
+            body_html=admin_html,
+            cta_label="Open in admin",
+            cta_url=f"{os.environ.get('FRONTEND_URL','')}/admin/appointments",
+        ),
     )
     doc.pop("_id", None)
     return {"ok": True, "appointment": doc, "display_time": local_time}
@@ -937,26 +1089,57 @@ async def apply_internship(payload: InternshipApplicationIn, request: Request):
     doc["created_at"] = now_utc().isoformat()
     await db.internship_applications.insert_one(doc)
 
+    intern_client_html = (
+        f"<p>Hi {payload.name},</p>"
+        f"<p>Welcome! Your application for the <b>{payload.domain}</b> internship at Chand Web Technology has been received and logged.</p>"
+        f"<div style='background:#f9fafb;border-left:3px solid #002FA7;padding:14px 18px;margin:14px 0;'>"
+        f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Your application ID</div>"
+        f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{app_id}</div>"
+        f"</div>"
+        f"<p><b>What happens next:</b></p>"
+        f"<ul style='padding-left:20px;'>"
+        f"<li>Our internship team reviews your application within <b>48 hours</b>.</li>"
+        f"<li>You'll receive onboarding instructions &amp; internship guidelines from <b>{INTERNSHIP_EMAIL}</b>.</li>"
+        f"<li>Shortlisted candidates get a 15-minute intro call.</li>"
+        f"</ul>"
+        f"<p style='margin-top:24px;color:#6b7280;font-size:13px;'>— Internship Team, Chand Web Technology</p>"
+    )
     send_email_async(
         payload.email,
-        f"Application Received — {payload.domain} Internship",
-        f"<h2>Welcome, {payload.name}!</h2>"
-        f"<p>Your application for the <b>{payload.domain}</b> internship has been received.</p>"
-        f"<p><b>Application ID:</b> {app_id}</p>"
-        f"<p>Next steps:</p><ul>"
-        f"<li>You will hear from our internship team at <b>{INTERNSHIP_EMAIL}</b> within 48 hours.</li>"
-        f"<li>Onboarding instructions & internship guidelines will follow.</li>"
-        f"</ul><p>— Internship Team, {COMPANY_NAME}</p>",
+        f"Application received — {payload.domain} Internship · {app_id}",
+        render_email_template(
+            title="Welcome to Chand Web Technology",
+            preheader=f"Your {payload.domain} internship application has been received.",
+            body_html=intern_client_html,
+            cta_label="Verify your application later",
+            cta_url=f"{os.environ.get('FRONTEND_URL','')}/verify-certificate?id={app_id}",
+        ),
+    )
+    intern_admin_html = (
+        f"<p>A new internship application has been submitted.</p>"
+        f"<table cellspacing='0' cellpadding='8' style='border-collapse:collapse;width:100%;margin-top:8px;font-size:14px;'>"
+        f"<tr><td style='background:#f9fafb;width:130px;color:#6b7280;'>App ID</td><td><b>{app_id}</b></td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Name</td><td>{payload.name}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Email</td><td>{payload.email}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Phone</td><td>{payload.phone}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>College</td><td>{payload.college}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Degree / Year</td><td>{payload.degree} · {payload.year}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Domain</td><td>{payload.domain}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>LinkedIn</td><td>{payload.linkedin or '-'}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>GitHub</td><td>{payload.github or '-'}</td></tr>"
+        f"<tr><td style='background:#f9fafb;color:#6b7280;'>Resume</td><td>{payload.resume_url or '-'}</td></tr>"
+        f"</table>"
     )
     send_email_async(
         INTERNSHIP_EMAIL,
-        f"New Internship Application — {payload.name} ({payload.domain})",
-        f"<p><b>Application ID:</b> {app_id}<br/>"
-        f"<b>Name:</b> {payload.name}<br/><b>Email:</b> {payload.email}<br/>"
-        f"<b>Phone:</b> {payload.phone}<br/><b>College:</b> {payload.college}<br/>"
-        f"<b>Degree:</b> {payload.degree} ({payload.year})<br/><b>Domain:</b> {payload.domain}<br/>"
-        f"<b>LinkedIn:</b> {payload.linkedin or '-'}<br/><b>GitHub:</b> {payload.github or '-'}<br/>"
-        f"<b>Resume:</b> {payload.resume_url or '-'}</p>",
+        f"New intern — {payload.name} · {payload.domain} · {app_id}",
+        render_email_template(
+            title="New internship application",
+            preheader=f"{payload.name} applied for {payload.domain}.",
+            body_html=intern_admin_html,
+            cta_label="Open admin panel",
+            cta_url=f"{os.environ.get('FRONTEND_URL','')}/admin/internships",
+        ),
     )
     doc.pop("_id", None)
     return {"ok": True, "application_id": app_id, "application": doc}
@@ -1025,15 +1208,27 @@ async def create_certificate(payload: CertificateIn, _: dict = Depends(require_a
             extras.append("Letter of Appreciation")
         extras_html = ""
         if extras:
-            extras_html = "<p>We've also enclosed: <b>" + " & ".join(extras) + "</b>.</p>"
+            extras_html = "<p style='margin-top:8px;'>We've also enclosed: <b>" + " &amp; ".join(extras) + "</b>.</p>"
+        cert_html = (
+            f"<p>Congratulations, <b>{payload.student_name}</b>!</p>"
+            f"<p>Your internship completion certificate for <b>{payload.domain}</b> is now available.</p>"
+            f"<div style='background:#f9fafb;border-left:3px solid #E53935;padding:14px 18px;margin:14px 0;'>"
+            f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Certificate ID</div>"
+            f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{cert_id}</div>"
+            f"</div>"
+            f"{extras_html}"
+            f"<p>Anyone can verify this certificate at any time using the public verification portal.</p>"
+        )
         send_email_async(
             payload.student_email,
-            f"Your Certificate is Ready — {COMPANY_NAME}",
-            f"<h2>Congratulations, {payload.student_name}!</h2>"
-            f"<p>Your internship completion certificate for <b>{payload.domain}</b> is now available.</p>"
-            f"<p><b>Certificate ID:</b> {cert_id}</p>"
-            f"{extras_html}"
-            f"<p>Verify anytime at our public portal.</p>",
+            f"Your certificate is ready — {cert_id}",
+            render_email_template(
+                title="Certificate issued",
+                preheader=f"Your {payload.domain} internship certificate is now verifiable.",
+                body_html=cert_html,
+                cta_label="Verify certificate",
+                cta_url=f"{os.environ.get('FRONTEND_URL','')}/verify-certificate?id={cert_id}",
+            ),
         )
     doc.pop("_id", None)
     return doc
@@ -1198,6 +1393,13 @@ async def track_visitor(payload: VisitorIn, request: Request):
     if payload.project_id:
         await db.projects.update_one({"id": payload.project_id}, {"$inc": {"views": 1}})
     return {"ok": True}
+
+
+@api.get("/admin/visitors")
+async def list_visitors(_: dict = Depends(require_admin), limit: int = 200, skip: int = 0):
+    total = await db.visitors.count_documents({})
+    rows = await db.visitors.find({}, {"_id": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
+    return {"total": total, "rows": rows, "limit": limit, "skip": skip}
 
 
 @api.get("/admin/analytics")

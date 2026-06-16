@@ -73,6 +73,7 @@ export const COMPANY = {
   name: "Chand Web Technology",
   legal: "CHAND WEB TECHNOLOGY PRIVATE LIMITED",
   tagline: "Web technology for the next era of small business.",
+  logo: "https://customer-assets.emergentagent.com/job_chand-saas-platform/artifacts/valxlman_Untitled%20design%20%2840%29.png",
 
   // Registration
   cin: "U62012KA2025PTC201894",

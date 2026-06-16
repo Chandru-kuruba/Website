@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
+import { COMPANY } from "../../lib/constants";
 import {
   LayoutDashboard,
   Users,
@@ -11,6 +12,7 @@ import {
   MessageSquareQuote,
   UsersRound,
   BarChart3,
+  Eye,
   Plug,
   LogOut,
 } from "lucide-react";
@@ -26,6 +28,7 @@ const ITEMS = [
   { to: "/admin/testimonials", label: "Testimonials", icon: MessageSquareQuote },
   { to: "/admin/team", label: "Team", icon: UsersRound },
   { to: "/admin/analytics", label: "Analytics", icon: BarChart3 },
+  { to: "/admin/visitors", label: "Visitors", icon: Eye },
   { to: "/admin/integrations", label: "Integrations", icon: Plug },
 ];
 
@@ -41,10 +44,8 @@ export default function AdminLayout() {
   return (
     <div className="min-h-screen bg-[#0A0A0A] text-white grid grid-cols-[240px_1fr]">
       <aside className="border-r border-white/10 bg-[#080808] py-6 sticky top-0 h-screen overflow-y-auto" data-testid="admin-sidebar">
-        <Link to="/" className="px-6 mb-8 flex items-center gap-2">
-          <div className="w-7 h-7 bg-[#002FA7] flex items-center justify-center">
-            <span className="font-display text-white font-bold text-sm">C</span>
-          </div>
+        <Link to="/" className="px-6 mb-8 flex items-center gap-2.5">
+          <img src={COMPANY.logo} alt="Chand" className="h-7 w-auto bg-white/10 p-0.5" />
           <span className="font-display font-bold">Chand Admin</span>
         </Link>
         <div className="px-3 mt-6 space-y-1">

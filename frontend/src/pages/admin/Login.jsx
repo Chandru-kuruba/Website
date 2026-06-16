@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
+import { COMPANY } from "../../lib/constants";
 import { toast } from "sonner";
 import { Lock } from "lucide-react";
 
@@ -33,10 +34,8 @@ export default function AdminLogin() {
   return (
     <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center px-6" data-testid="login-page">
       <div className="w-full max-w-md">
-        <Link to="/" className="flex items-center gap-2 mb-10" data-testid="login-brand">
-          <div className="w-8 h-8 bg-[#002FA7] flex items-center justify-center">
-            <span className="font-display text-white font-bold">C</span>
-          </div>
+        <Link to="/" className="flex items-center gap-2.5 mb-10" data-testid="login-brand">
+          <img src={COMPANY.logo} alt="Chand" className="h-9 w-auto bg-white/10 p-1" />
           <span className="font-display font-bold text-lg">Chand Admin</span>
         </Link>
         <div className="bg-[#111827] border border-white/10 p-8">
