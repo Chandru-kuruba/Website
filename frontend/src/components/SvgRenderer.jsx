@@ -7,7 +7,7 @@
 // A special {{QR_CODE}} token is replaced with a generated QR data URI when
 // `qrUrl` is provided.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 
 const TOKEN_RE = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
@@ -53,9 +53,35 @@ async function generateQrDataUri(text) {
   }
 }
 
+// Parse the page dimensions out of an SVG overlay string.
+// Prefers `viewBox`, then explicit width/height on the root <svg>.
+function parseSvgDims(svg = "") {
+  if (!svg) return null;
+  const vb = svg.match(/viewBox\s*=\s*["']\s*([\d.\s,-]+)["']/i);
+  if (vb) {
+    const parts = vb[1].split(/[\s,]+/).map(parseFloat).filter((n) => !Number.isNaN(n));
+    if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+      return { w: parts[2], h: parts[3] };
+    }
+  }
+  const svgTag = svg.match(/<svg\b[^>]*>/i);
+  if (svgTag) {
+    const wm = svgTag[0].match(/\swidth\s*=\s*["']?(\d+(?:\.\d+)?)/i);
+    const hm = svgTag[0].match(/\sheight\s*=\s*["']?(\d+(?:\.\d+)?)/i);
+    if (wm && hm) {
+      const w = parseFloat(wm[1]);
+      const h = parseFloat(hm[1]);
+      if (w > 0 && h > 0) return { w, h };
+    }
+  }
+  return null;
+}
+
 // A single printable page: background image + SVG overlay on top.
-// PAGE_W / PAGE_H reflect an A4 sheet at ~96dpi and are used as a fallback
-// when the user has not uploaded a background image yet.
+// Page sizing priority:
+//   1. SVG overlay's viewBox / width-height (so user's coords always line up)
+//   2. Background image's natural pixel dimensions
+//   3. A4 portrait fallback (794×1123)
 const PAGE_W = 794;
 const PAGE_H = 1123;
 
@@ -64,21 +90,19 @@ function PageSheet({ page, values, className = "", testid, scale }) {
   const svg = page?.svg || "";
   const overlayHtml = svg ? substituteSvg(svg, values) : "";
 
-  // The page canvas adapts to the uploaded background's natural dimensions so
-  // the bg always fills its page edge-to-edge regardless of aspect ratio.
-  // Falls back to A4 portrait when there's no bg image.
-  const [dims, setDims] = useState({ w: PAGE_W, h: PAGE_H });
+  const svgDims = useMemo(() => parseSvgDims(svg), [svg]);
+  const [bgDims, setBgDims] = useState(null);
 
   useEffect(() => {
     if (!bg) {
-      setDims({ w: PAGE_W, h: PAGE_H });
+      setBgDims(null);
       return;
     }
     let cancelled = false;
     const img = new Image();
     img.onload = () => {
       if (!cancelled && img.naturalWidth && img.naturalHeight) {
-        setDims({ w: img.naturalWidth, h: img.naturalHeight });
+        setBgDims({ w: img.naturalWidth, h: img.naturalHeight });
       }
     };
     img.src = bg;
@@ -86,6 +110,8 @@ function PageSheet({ page, values, className = "", testid, scale }) {
       cancelled = true;
     };
   }, [bg]);
+
+  const dims = svgDims || bgDims || { w: PAGE_W, h: PAGE_H };
 
   const sheet = (
     <div
@@ -102,8 +128,9 @@ function PageSheet({ page, values, className = "", testid, scale }) {
             inset: 0,
             width: "100%",
             height: "100%",
-            // page == image size, so plain `fill` displays the bg perfectly
-            // without cropping or distortion.
+            // Page size is dictated by the SVG (or bg) so `fill` stretches the
+            // bg to exactly cover the page with no cropping or letterboxing.
+            // If the user's bg already matches the SVG's aspect, no distortion.
             objectFit: "fill",
             pointerEvents: "none",
           }}

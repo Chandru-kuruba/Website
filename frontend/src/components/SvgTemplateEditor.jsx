@@ -325,7 +325,7 @@ function PageCard({
             Background image
           </div>
           <div className="text-[9px] font-mono-tag text-white/35">
-            page size adapts to your image — any dimensions work
+            bg stretches to your SVG's viewBox size
           </div>
         </div>
         {page.background_b64 ? (
