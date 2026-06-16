@@ -1,3 +1,5 @@
+export { INTERNSHIP_DOMAINS, INTERNSHIP_GROUPS } from "./internshipDomains";
+
 export const INDUSTRIES = [
   "Salon",
   "Beauty Parlour",
@@ -15,41 +17,6 @@ export const INDUSTRIES = [
   "Law Firm",
   "Finance",
   "Automotive",
-];
-
-export const INTERNSHIP_DOMAINS = [
-  "Web Development",
-  "Frontend Development",
-  "Backend Development",
-  "Full Stack Development",
-  "MERN Stack",
-  "Python",
-  "Java",
-  "AI",
-  "Machine Learning",
-  "Data Science",
-  "Cyber Security",
-  "UI UX",
-  "Digital Marketing",
-  "SEO",
-  "Cloud Computing",
-  "DevOps",
-  "Mobile Development",
-  "React",
-  "NodeJS",
-  "Django",
-  "PHP",
-  "WordPress",
-  "Graphic Design",
-  "Content Writing",
-  "Business Development",
-  "HR",
-  "Sales",
-  "Flutter",
-  "Android",
-  "iOS",
-  "Blockchain",
-  "Data Analytics",
 ];
 
 export const BLOG_CATEGORIES = ["Web Development", "AI", "SEO", "Marketing", "Business Growth"];

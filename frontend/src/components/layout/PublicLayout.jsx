@@ -5,14 +5,19 @@ import { useVisitorTracker } from "../../lib/tracker";
 import { ArrowUpRight, Menu, Mail, Clock } from "lucide-react";
 import CookieBanner from "../CookieBanner";
 
+// Public header — only the 5 primary destinations.
+// Internships, Verify, Blog, Contact move to the footer.
 const NAV = [
   { to: "/", label: "Home" },
   { to: "/services", label: "Services" },
   { to: "/projects", label: "Projects" },
   { to: "/about", label: "About" },
   { to: "/appointment", label: "Appointment" },
+];
+
+const FOOTER_PORTALS = [
   { to: "/internships", label: "Internships" },
-  { to: "/verify-certificate", label: "Verify" },
+  { to: "/verify-certificate", label: "Verify Certificate" },
   { to: "/blog", label: "Blog" },
   { to: "/contact", label: "Contact" },
 ];
@@ -29,7 +34,6 @@ export default function PublicLayout() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#111827]">
-      {/* tiny status strip */}
       <div className="bg-[#0A0A0A] text-white/70 text-[11px] font-mono-tag" data-testid="status-strip">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-2 flex items-center justify-between gap-4">
           <span className="hidden md:flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-green-400" /> CIN · {COMPANY.cin}</span>
@@ -42,7 +46,7 @@ export default function PublicLayout() {
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 h-16 flex items-center justify-between">
           <Link to="/" data-testid="brand-link" className="flex items-center gap-2.5">
             <img src={COMPANY.logo} alt="Chand Web Technology" className="h-8 w-auto" />
-            <span className="font-display font-bold tracking-tight hidden sm:inline">Chand<span className="text-[#002FA7]">.</span>WebTech</span>
+            <span className="font-display font-bold tracking-tight hidden sm:inline">Chand Web Technology</span>
           </Link>
           <nav className="hidden lg:flex items-center gap-1">
             {NAV.map((n) => (
@@ -90,6 +94,17 @@ export default function PublicLayout() {
                   {n.label}
                 </Link>
               ))}
+              {/* Show footer portal items in mobile menu too */}
+              {FOOTER_PORTALS.map((n) => (
+                <Link
+                  key={n.to}
+                  to={n.to}
+                  data-testid={`mobile-nav-${n.label.toLowerCase().replace(/\s/g, "-")}`}
+                  className="py-3 text-sm font-medium border-b border-border last:border-0 text-[#4B5563]"
+                >
+                  {n.label}
+                </Link>
+              ))}
             </div>
           </div>
         )}
@@ -120,27 +135,25 @@ export default function PublicLayout() {
               <li><Link to="/about" className="hover:text-[#E53935]">About</Link></li>
               <li><Link to="/services" className="hover:text-[#E53935]">Services</Link></li>
               <li><Link to="/projects" className="hover:text-[#E53935]">Projects</Link></li>
-              <li><Link to="/blog" className="hover:text-[#E53935]">Blog</Link></li>
-              <li><Link to="/contact" className="hover:text-[#E53935]">Contact</Link></li>
+              <li><Link to="/appointment" className="hover:text-[#E53935]">Appointment</Link></li>
             </ul>
           </div>
 
           <div className="md:col-span-2">
-            <div className="text-xs uppercase tracking-[0.2em] text-white/40 mb-4 font-display">Portals</div>
-            <ul className="space-y-2 text-sm">
-              <li><Link to="/appointment" className="hover:text-[#E53935]">Book a Call</Link></li>
-              <li><Link to="/internships" className="hover:text-[#E53935]">Internships</Link></li>
-              <li><Link to="/verify-certificate" className="hover:text-[#E53935]">Verify Certificate</Link></li>
-              <li><Link to="/admin/login" className="hover:text-[#E53935]">Admin</Link></li>
+            <div className="text-xs uppercase tracking-[0.2em] text-white/40 mb-4 font-display">Resources</div>
+            <ul className="space-y-2 text-sm" data-testid="footer-portals">
+              {FOOTER_PORTALS.map((p) => (
+                <li key={p.to}>
+                  <Link to={p.to} data-testid={`footer-${p.label.toLowerCase().replace(/\s/g, "-")}`} className="hover:text-[#E53935]">{p.label}</Link>
+                </li>
+              ))}
             </ul>
           </div>
 
           <div className="md:col-span-4">
             <div className="text-xs uppercase tracking-[0.2em] text-white/40 mb-4 font-display">Reach us</div>
             <ul className="space-y-2 text-sm">
-              <li><a href={`mailto:${COMPANY.officialEmail}`} className="hover:text-[#E53935]">{COMPANY.officialEmail} <span className="text-white/40 text-xs">— general</span></a></li>
-              <li><a href={`mailto:${COMPANY.supportEmail}`} className="hover:text-[#E53935]">{COMPANY.supportEmail} <span className="text-white/40 text-xs">— support</span></a></li>
-              <li><a href={`mailto:${COMPANY.internshipEmail}`} className="hover:text-[#E53935]">{COMPANY.internshipEmail} <span className="text-white/40 text-xs">— internships</span></a></li>
+              <li><a href={`mailto:${COMPANY.officialEmail}`} className="hover:text-[#E53935]">{COMPANY.officialEmail}</a></li>
             </ul>
             <div className="mt-4 text-xs text-white/40 font-mono-tag">{COMPANY.hours}</div>
             <a href={COMPANY.website} target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs text-white/40 font-mono-tag hover:text-white">{COMPANY.website} <ArrowUpRight className="w-3 h-3 ml-1" /></a>

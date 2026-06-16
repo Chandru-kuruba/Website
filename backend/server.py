@@ -19,6 +19,7 @@ from typing import List, Optional, Literal
 
 import jwt
 import bcrypt
+import pyotp
 import requests as http_client
 from fastapi import FastAPI, APIRouter, Depends, HTTPException, Request, Response, Query, status
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -362,6 +363,22 @@ async def require_admin(user: dict = Depends(get_current_user)) -> dict:
 class LoginIn(BaseModel):
     email: EmailStr
     password: str
+    totp_code: Optional[str] = None
+
+
+class TOTPSetupVerifyIn(BaseModel):
+    code: str
+
+
+class TOTPDisableIn(BaseModel):
+    password: str
+    code: str
+
+
+class WhatsAppGroupIn(BaseModel):
+    domain: str
+    group_link: str
+    note: Optional[str] = None
 
 
 class LeadIn(BaseModel):
@@ -504,6 +521,14 @@ async def login(payload: LoginIn, request: Request):
         await db.login_attempts.update_one({"identifier": identifier}, {"$set": update}, upsert=True)
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
+    # TOTP enforcement
+    if user.get("totp_enabled") and user.get("totp_secret"):
+        if not payload.totp_code:
+            raise HTTPException(status_code=401, detail="totp_required")
+        totp = pyotp.TOTP(user["totp_secret"])
+        if not totp.verify(payload.totp_code, valid_window=1):
+            raise HTTPException(status_code=401, detail="invalid_totp")
+
     await db.login_attempts.delete_one({"identifier": identifier})
 
     access = create_access_token(user["id"], user["email"], user["role"])
@@ -547,6 +572,67 @@ async def refresh_token(request: Request):
         return resp
     except jwt.InvalidTokenError:
         raise HTTPException(401, "Invalid refresh token")
+
+
+# ---------------------------------------------------------------------------
+# 2FA / TOTP (Google Authenticator compatible)
+# ---------------------------------------------------------------------------
+
+@api.get("/auth/2fa/status")
+async def totp_status(user: dict = Depends(get_current_user)):
+    db_user = await db.users.find_one({"id": user["id"]})
+    return {"enabled": bool(db_user.get("totp_enabled"))}
+
+
+@api.post("/auth/2fa/setup")
+async def totp_setup(user: dict = Depends(get_current_user)):
+    """Generate a fresh TOTP secret and return the otpauth URL for the QR code.
+
+    The secret is stored as a 'pending' value. It only becomes active after the
+    user verifies a code via /auth/2fa/enable.
+    """
+    secret = pyotp.random_base32()
+    await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {"totp_pending_secret": secret, "totp_pending_at": now_utc().isoformat()}},
+    )
+    otpauth_url = pyotp.totp.TOTP(secret).provisioning_uri(
+        name=user["email"], issuer_name="Chand Web Technology"
+    )
+    return {"secret": secret, "otpauth_url": otpauth_url}
+
+
+@api.post("/auth/2fa/enable")
+async def totp_enable(payload: TOTPSetupVerifyIn, user: dict = Depends(get_current_user)):
+    db_user = await db.users.find_one({"id": user["id"]})
+    secret = db_user.get("totp_pending_secret")
+    if not secret:
+        raise HTTPException(400, "No pending TOTP setup. Call /auth/2fa/setup first.")
+    if not pyotp.TOTP(secret).verify(payload.code, valid_window=1):
+        raise HTTPException(400, "Invalid TOTP code. Try the next one.")
+    await db.users.update_one(
+        {"id": user["id"]},
+        {
+            "$set": {"totp_secret": secret, "totp_enabled": True},
+            "$unset": {"totp_pending_secret": "", "totp_pending_at": ""},
+        },
+    )
+    return {"ok": True, "enabled": True}
+
+
+@api.post("/auth/2fa/disable")
+async def totp_disable(payload: TOTPDisableIn, user: dict = Depends(get_current_user)):
+    db_user = await db.users.find_one({"id": user["id"]})
+    if not verify_password(payload.password, db_user["password_hash"]):
+        raise HTTPException(401, "Password incorrect")
+    if db_user.get("totp_enabled") and db_user.get("totp_secret"):
+        if not pyotp.TOTP(db_user["totp_secret"]).verify(payload.code, valid_window=1):
+            raise HTTPException(401, "Invalid TOTP code")
+    await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {"totp_enabled": False}, "$unset": {"totp_secret": "", "totp_pending_secret": ""}},
+    )
+    return {"ok": True, "enabled": False}
 
 
 # ---------------------------------------------------------------------------
@@ -989,6 +1075,44 @@ async def google_disconnect(_: dict = Depends(require_admin)):
     return {"ok": True}
 
 
+# ---------------------------------------------------------------------------
+# WhatsApp Group Links (per internship domain)
+# ---------------------------------------------------------------------------
+
+@api.get("/admin/whatsapp-groups")
+async def list_whatsapp_groups(_: dict = Depends(require_admin)):
+    rows = await db.whatsapp_groups.find({}, {"_id": 0}).sort("domain", 1).to_list(500)
+    return rows
+
+
+@api.post("/admin/whatsapp-groups")
+async def create_whatsapp_group(payload: WhatsAppGroupIn, _: dict = Depends(require_admin)):
+    domain = payload.domain.strip()
+    if not domain:
+        raise HTTPException(400, "Domain is required")
+    if not payload.group_link.startswith("http"):
+        raise HTTPException(400, "Group link must be a full URL (https://chat.whatsapp.com/...)")
+    doc = {
+        "id": new_id(),
+        "domain": domain,
+        "group_link": payload.group_link.strip(),
+        "note": payload.note,
+        "created_at": now_utc().isoformat(),
+    }
+    await db.whatsapp_groups.update_one(
+        {"domain": domain},
+        {"$set": doc},
+        upsert=True,
+    )
+    return doc
+
+
+@api.delete("/admin/whatsapp-groups/{group_id}")
+async def delete_whatsapp_group(group_id: str, _: dict = Depends(require_admin)):
+    await db.whatsapp_groups.delete_one({"id": group_id})
+    return {"ok": True}
+
+
 @api.get("/oauth/calendar/start")
 async def google_oauth_start(_: dict = Depends(require_admin)):
     if not (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI):
@@ -1015,13 +1139,14 @@ async def google_oauth_start(_: dict = Depends(require_admin)):
 async def google_oauth_callback(code: Optional[str] = None, state: Optional[str] = None, error: Optional[str] = None):
     """Public callback hit by Google after the admin authorizes."""
     frontend = os.environ.get("FRONTEND_URL", "").rstrip("/")
+    admin_integrations = f"{frontend}/manage-cwt-portal-2026/integrations"
     if error:
-        return RedirectResponse(f"{frontend}/admin/integrations?google_error={error}")
+        return RedirectResponse(f"{admin_integrations}?google_error={error}")
     if not code or not state:
-        return RedirectResponse(f"{frontend}/admin/integrations?google_error=missing_code")
+        return RedirectResponse(f"{admin_integrations}?google_error=missing_code")
     valid = await db.google_oauth_states.find_one_and_delete({"state": state})
     if not valid:
-        return RedirectResponse(f"{frontend}/admin/integrations?google_error=invalid_state")
+        return RedirectResponse(f"{admin_integrations}?google_error=invalid_state")
 
     try:
         token_resp = http_client.post(
@@ -1037,7 +1162,7 @@ async def google_oauth_callback(code: Optional[str] = None, state: Optional[str]
         ).json()
         if "access_token" not in token_resp:
             logger.error(f"[GOOGLE] token exchange failed: {token_resp}")
-            return RedirectResponse(f"{frontend}/admin/integrations?google_error=token_exchange")
+            return RedirectResponse(f"{admin_integrations}?google_error=token_exchange")
 
         userinfo = http_client.get(
             "https://www.googleapis.com/oauth2/v2/userinfo",
@@ -1062,10 +1187,10 @@ async def google_oauth_callback(code: Optional[str] = None, state: Optional[str]
             },
             upsert=True,
         )
-        return RedirectResponse(f"{frontend}/admin/integrations?google=connected&email={email}")
+        return RedirectResponse(f"{admin_integrations}?google=connected&email={email}")
     except Exception as e:
         logger.exception(f"[GOOGLE] callback error: {e}")
-        return RedirectResponse(f"{frontend}/admin/integrations?google_error=server")
+        return RedirectResponse(f"{admin_integrations}?google_error=server")
 
 
 # ---------------------------------------------------------------------------
@@ -1089,6 +1214,19 @@ async def apply_internship(payload: InternshipApplicationIn, request: Request):
     doc["created_at"] = now_utc().isoformat()
     await db.internship_applications.insert_one(doc)
 
+    # Lookup WhatsApp group link for this domain
+    wa = await db.whatsapp_groups.find_one({"domain": payload.domain})
+    wa_link = wa.get("group_link") if wa else None
+    wa_block = ""
+    if wa_link:
+        wa_block = (
+            f"<div style='background:#e7f5e8;border-left:3px solid #25D366;padding:14px 18px;margin:14px 0;'>"
+            f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#15803d;'>WhatsApp Group · {payload.domain}</div>"
+            f"<a href='{wa_link}' style='color:#15803d;font-weight:600;word-break:break-all;'>{wa_link}</a>"
+            f"<div style='font-size:12px;color:#475569;margin-top:6px;'>Join now to receive onboarding instructions, internship guidelines &amp; meet your cohort.</div>"
+            f"</div>"
+        )
+
     intern_client_html = (
         f"<p>Hi {payload.name},</p>"
         f"<p>Welcome! Your application for the <b>{payload.domain}</b> internship at Chand Web Technology has been received and logged.</p>"
@@ -1096,6 +1234,7 @@ async def apply_internship(payload: InternshipApplicationIn, request: Request):
         f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Your application ID</div>"
         f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{app_id}</div>"
         f"</div>"
+        f"{wa_block}"
         f"<p><b>What happens next:</b></p>"
         f"<ul style='padding-left:20px;'>"
         f"<li>Our internship team reviews your application within <b>48 hours</b>.</li>"

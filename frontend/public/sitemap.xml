@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://chandwebtechnology.com/</loc><priority>1.00</priority><changefreq>weekly</changefreq></url>
+  <url><loc>https://chandwebtechnology.com/services</loc><priority>0.90</priority><changefreq>monthly</changefreq></url>
+  <url><loc>https://chandwebtechnology.com/projects</loc><priority>0.90</priority><changefreq>weekly</changefreq></url>
+  <url><loc>https://chandwebtechnology.com/about</loc><priority>0.80</priority><changefreq>monthly</changefreq></url>
+  <url><loc>https://chandwebtechnology.com/appointment</loc><priority>0.85</priority><changefreq>monthly</changefreq></url>
+  <url><loc>https://chandwebtechnology.com/internships</loc><priority>0.85</priority><changefreq>weekly</changefreq></url>
+  <url><loc>https://chandwebtechnology.com/verify-certificate</loc><priority>0.70</priority><changefreq>monthly</changefreq></url>
+  <url><loc>https://chandwebtechnology.com/blog</loc><priority>0.75</priority><changefreq>weekly</changefreq></url>
+  <url><loc>https://chandwebtechnology.com/contact</loc><priority>0.80</priority><changefreq>monthly</changefreq></url>
+</urlset>

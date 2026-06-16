@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { INTERNSHIP_DOMAINS } from "../../lib/constants";
+import { INTERNSHIP_GROUPS } from "../../lib/constants";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { ArrowUpRight, CheckCircle2, Search } from "lucide-react";
@@ -158,22 +158,40 @@ export default function Internships() {
             />
           </div>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-px bg-border" data-testid="domain-grid">
-          {filteredDomains.map((d, i) => (
-            <button
-              key={d}
-              onClick={() => { setSelectedDomain(d); setShowForm(true); }}
-              data-testid={`domain-apply-${d.toLowerCase().replace(/\s/g, "-")}`}
-              className="bg-white p-5 text-left hover:bg-[#002FA7] hover:text-white group transition-colors duration-200"
-            >
-              <div className="font-mono-tag text-xs text-[#9CA3AF] group-hover:text-white/60">
-                {String(i + 1).padStart(2, "0")}
+        <div className="space-y-12" data-testid="domain-groups">
+          {filteredGroups.length === 0 && (
+            <div className="text-center py-12 text-[#9CA3AF] font-mono-tag" data-testid="domains-empty">
+              No domains match your search.
+            </div>
+          )}
+          {filteredGroups.map((group, gi) => (
+            <div key={group.title} data-testid={`group-${group.title.toLowerCase().replace(/\s/g, "-")}`}>
+              <div className="flex items-end justify-between gap-4 mb-4 border-b border-border pb-3">
+                <div>
+                  <div className="font-mono-tag text-xs text-[#9CA3AF]">/ Track {String(gi + 1).padStart(2, "0")}</div>
+                  <h3 className="font-display font-bold text-2xl mt-1">{group.title}</h3>
+                </div>
+                <div className="text-xs font-mono-tag text-[#9CA3AF]">{group.domains.length} domains</div>
               </div>
-              <div className="font-display font-bold text-lg mt-2">{d}</div>
-              <div className="flex items-center gap-1 text-xs mt-3 opacity-60 group-hover:opacity-100">
-                Apply <ArrowUpRight className="w-3 h-3" />
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-px bg-border">
+                {group.domains.map((d, i) => (
+                  <button
+                    key={d}
+                    onClick={() => { setSelectedDomain(d); setShowForm(true); }}
+                    data-testid={`domain-apply-${d.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                    className="bg-white p-5 text-left hover:bg-[#002FA7] hover:text-white group transition-colors duration-200"
+                  >
+                    <div className="font-mono-tag text-xs text-[#9CA3AF] group-hover:text-white/60">
+                      {String(i + 1).padStart(2, "0")}
+                    </div>
+                    <div className="font-display font-bold text-base mt-2 leading-tight">{d}</div>
+                    <div className="flex items-center gap-1 text-xs mt-3 opacity-60 group-hover:opacity-100">
+                      Apply <ArrowUpRight className="w-3 h-3" />
+                    </div>
+                  </button>
+                ))}
               </div>
-            </button>
+            </div>
           ))}
         </div>
       </section>

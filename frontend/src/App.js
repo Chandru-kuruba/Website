@@ -19,6 +19,7 @@ import VerifyCertificate from "@/pages/public/VerifyCertificate";
 import Blog from "@/pages/public/Blog";
 import BlogPost from "@/pages/public/BlogPost";
 import About from "@/pages/public/About";
+import NotFound from "@/pages/NotFound";
 
 import AdminLogin from "@/pages/admin/Login";
 import Dashboard from "@/pages/admin/Dashboard";
@@ -33,6 +34,10 @@ import AdminTeam from "@/pages/admin/AdminTeam";
 import AdminAnalytics from "@/pages/admin/AdminAnalytics";
 import AdminVisitors from "@/pages/admin/AdminVisitors";
 import AdminIntegrations from "@/pages/admin/AdminIntegrations";
+import AdminWhatsAppGroups from "@/pages/admin/AdminWhatsAppGroups";
+import AdminSecurity from "@/pages/admin/AdminSecurity";
+
+import { ADMIN_BASE } from "@/lib/adminPath";
 
 function App() {
   return (
@@ -55,9 +60,10 @@ function App() {
             <Route path="/blog/:slug" element={<BlogPost />} />
           </Route>
 
-          <Route path="/admin/login" element={<AdminLogin />} />
+          {/* Obscure admin tree — protected, NoIndex, returns 404 for unauthorized */}
+          <Route path={`${ADMIN_BASE}/login`} element={<AdminLogin />} />
           <Route
-            path="/admin"
+            path={ADMIN_BASE}
             element={
               <ProtectedRoute>
                 <AdminLayout />
@@ -68,6 +74,7 @@ function App() {
             <Route path="leads" element={<AdminLeads />} />
             <Route path="appointments" element={<AdminAppointments />} />
             <Route path="internships" element={<AdminInternships />} />
+            <Route path="whatsapp-groups" element={<AdminWhatsAppGroups />} />
             <Route path="certificates" element={<AdminCertificates />} />
             <Route path="projects" element={<AdminProjects />} />
             <Route path="blog" element={<AdminBlog />} />
@@ -76,9 +83,11 @@ function App() {
             <Route path="analytics" element={<AdminAnalytics />} />
             <Route path="visitors" element={<AdminVisitors />} />
             <Route path="integrations" element={<AdminIntegrations />} />
+            <Route path="security" element={<AdminSecurity />} />
           </Route>
 
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* Catch-all: real 404 for anything else */}
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

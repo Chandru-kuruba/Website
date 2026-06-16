@@ -22,14 +22,19 @@ export function AuthProvider({ children }) {
     fetchMe();
   }, [fetchMe]);
 
-  const login = async (email, password) => {
+  const login = async (email, password, totp_code) => {
     try {
-      const { data } = await api.post("/auth/login", { email, password });
+      const { data } = await api.post("/auth/login", { email, password, totp_code });
       if (data.access_token) localStorage.setItem("cwt_token", data.access_token);
       setUser(data.user);
       return { ok: true };
     } catch (e) {
-      return { ok: false, error: formatApiError(e.response?.data?.detail) || e.message };
+      const detail = e.response?.data?.detail;
+      // Surface specific TOTP-related error codes for the login UI
+      if (detail === "totp_required" || detail === "invalid_totp") {
+        return { ok: false, error: detail };
+      }
+      return { ok: false, error: formatApiError(detail) || e.message };
     }
   };
 

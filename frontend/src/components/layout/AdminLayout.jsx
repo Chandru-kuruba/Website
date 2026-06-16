@@ -1,6 +1,8 @@
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
 import { COMPANY } from "../../lib/constants";
+import { ADMIN_BASE } from "../../lib/adminPath";
+import NoIndex from "../NoIndex";
 import {
   LayoutDashboard,
   Users,
@@ -14,22 +16,26 @@ import {
   BarChart3,
   Eye,
   Plug,
+  ShieldCheck,
+  MessageCircle,
   LogOut,
 } from "lucide-react";
 
 const ITEMS = [
-  { to: "/admin", label: "Dashboard", icon: LayoutDashboard, end: true },
-  { to: "/admin/leads", label: "Leads", icon: Users },
-  { to: "/admin/appointments", label: "Appointments", icon: CalendarCheck },
-  { to: "/admin/internships", label: "Internships", icon: GraduationCap },
-  { to: "/admin/certificates", label: "Certificates", icon: Award },
-  { to: "/admin/projects", label: "Projects", icon: FolderKanban },
-  { to: "/admin/blog", label: "Blog", icon: FileText },
-  { to: "/admin/testimonials", label: "Testimonials", icon: MessageSquareQuote },
-  { to: "/admin/team", label: "Team", icon: UsersRound },
-  { to: "/admin/analytics", label: "Analytics", icon: BarChart3 },
-  { to: "/admin/visitors", label: "Visitors", icon: Eye },
-  { to: "/admin/integrations", label: "Integrations", icon: Plug },
+  { to: ADMIN_BASE, label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: `${ADMIN_BASE}/leads`, label: "Leads", icon: Users },
+  { to: `${ADMIN_BASE}/appointments`, label: "Appointments", icon: CalendarCheck },
+  { to: `${ADMIN_BASE}/internships`, label: "Internships", icon: GraduationCap },
+  { to: `${ADMIN_BASE}/whatsapp-groups`, label: "WhatsApp Groups", icon: MessageCircle },
+  { to: `${ADMIN_BASE}/certificates`, label: "Certificates", icon: Award },
+  { to: `${ADMIN_BASE}/projects`, label: "Projects", icon: FolderKanban },
+  { to: `${ADMIN_BASE}/blog`, label: "Blog", icon: FileText },
+  { to: `${ADMIN_BASE}/testimonials`, label: "Testimonials", icon: MessageSquareQuote },
+  { to: `${ADMIN_BASE}/team`, label: "Team", icon: UsersRound },
+  { to: `${ADMIN_BASE}/analytics`, label: "Analytics", icon: BarChart3 },
+  { to: `${ADMIN_BASE}/visitors`, label: "Visitors", icon: Eye },
+  { to: `${ADMIN_BASE}/integrations`, label: "Integrations", icon: Plug },
+  { to: `${ADMIN_BASE}/security`, label: "Security & 2FA", icon: ShieldCheck },
 ];
 
 export default function AdminLayout() {
@@ -38,15 +44,16 @@ export default function AdminLayout() {
 
   const handleLogout = async () => {
     await logout();
-    nav("/admin/login");
+    nav(`${ADMIN_BASE}/login`);
   };
 
   return (
     <div className="min-h-screen bg-[#0A0A0A] text-white grid grid-cols-[240px_1fr]">
+      <NoIndex />
       <aside className="border-r border-white/10 bg-[#080808] py-6 sticky top-0 h-screen overflow-y-auto" data-testid="admin-sidebar">
         <Link to="/" className="px-6 mb-8 flex items-center gap-2.5">
           <img src={COMPANY.logo} alt="Chand" className="h-7 w-auto bg-white/10 p-0.5" />
-          <span className="font-display font-bold">Chand Admin</span>
+          <span className="font-display font-bold text-sm">Chand Web Technology</span>
         </Link>
         <div className="px-3 mt-6 space-y-1">
           {ITEMS.map((it) => {
@@ -56,7 +63,7 @@ export default function AdminLayout() {
                 key={it.to}
                 to={it.to}
                 end={it.end}
-                data-testid={`admin-nav-${it.label.toLowerCase()}`}
+                data-testid={`admin-nav-${it.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
                 className={({ isActive }) =>
                   `flex items-center gap-3 px-3 py-2 text-sm transition-colors duration-200 ${
                     isActive

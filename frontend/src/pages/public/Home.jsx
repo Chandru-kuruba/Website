@@ -241,7 +241,7 @@ export default function Home() {
               </p>
               <div className="mt-8 flex items-center gap-3 text-sm text-[#111827]">
                 <PenLine className="w-4 h-4 text-[#E53935]" />
-                <span className="font-display italic">— Chandru, on a Wednesday in Bengaluru</span>
+                <span className="font-display italic">— Chandru H</span>
               </div>
             </div>
           </div>
