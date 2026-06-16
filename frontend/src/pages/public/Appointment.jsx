@@ -22,16 +22,30 @@ function formatLocal(iso, tz) {
   }
 }
 
-function defaultDay() {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return d.toISOString().slice(0, 10);
+function tomorrowInTz(tz) {
+  // YYYY-MM-DD for tomorrow in the given IANA tz.
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date());
+    const lookup = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+    const d = new Date(`${lookup.year}-${lookup.month}-${lookup.day}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+  } catch {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().slice(0, 10);
+  }
 }
 
 export default function Appointment() {
   const detectedTz = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
   const [tz, setTz] = useState(detectedTz);
-  const [day, setDay] = useState(defaultDay());
+  const [day, setDay] = useState(() => tomorrowInTz(detectedTz));
   const [slots, setSlots] = useState([]);
   const [selected, setSelected] = useState(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -47,15 +61,19 @@ export default function Appointment() {
     return Array.from(set);
   }, [detectedTz]);
 
+  const minDay = useMemo(() => tomorrowInTz(tz), [tz]);
+  // Effective day: clamp to minimum (handles tz changes that move "today" forward)
+  const effectiveDay = day < minDay ? minDay : day;
+
   useEffect(() => {
     setSelected(null);
     setLoadingSlots(true);
     api
-      .get(`/appointments/slots?day=${day}`)
+      .get(`/appointments/slots`, { params: { day: effectiveDay, tz } })
       .then(({ data }) => setSlots(data.slots || []))
       .catch(() => setSlots([]))
       .finally(() => setLoadingSlots(false));
-  }, [day]);
+  }, [effectiveDay, tz]);
 
   const book = async (e) => {
     e.preventDefault();
@@ -120,8 +138,8 @@ export default function Appointment() {
                 <label className="text-xs font-mono-tag uppercase tracking-widest text-[#4B5563] mb-1 flex items-center gap-2"><Calendar className="w-3 h-3" /> Date</label>
                 <input
                   type="date"
-                  value={day}
-                  min={defaultDay()}
+                  value={effectiveDay}
+                  min={minDay}
                   onChange={(e) => setDay(e.target.value)}
                   data-testid="appointment-date"
                   className="px-3 py-2.5 border border-border bg-white focus:outline-none focus:border-[#002FA7] text-sm w-full"
@@ -141,8 +159,11 @@ export default function Appointment() {
             </div>
 
             <div className="mt-8">
-              <div className="font-mono-tag text-xs uppercase tracking-widest text-[#002FA7] mb-3 flex items-center gap-2">
-                <Clock className="w-3 h-3" /> Available slots ({tz})
+              <div className="font-mono-tag text-xs uppercase tracking-widest text-[#002FA7] mb-1 flex items-center gap-2">
+                <Clock className="w-3 h-3" /> Available slots — 9 AM to 5 PM in your timezone
+              </div>
+              <div className="text-xs text-[#9CA3AF] font-mono-tag mb-3" data-testid="slots-tz-helper">
+                Times shown in {tz} · 30 min each
               </div>
               {loadingSlots ? (
                 <div className="py-6 text-sm text-[#9CA3AF] font-mono-tag">Loading slots…</div>

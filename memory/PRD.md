@@ -1,46 +1,90 @@
-# PRD — Chand Web Technology Pvt Ltd Platform
+# PRD — CHAND WEB TECHNOLOGY PVT LTD Platform
 
 ## Original Problem Statement
-Build a production-ready SaaS-grade website and admin panel for CHAND WEB TECHNOLOGY PRIVATE LIMITED. The platform acts as company website, lead-gen system, CRM, USA appointment booking, internship portal, certificate verification, visitor analytics, email automation, project showcase & blog.
+Build a production-ready SaaS-grade website and admin panel for CHAND WEB TECHNOLOGY PRIVATE LIMITED. The platform acts as company website, lead-gen system, CRM, global appointment booking with Google Meet, internship portal, certificate verification, visitor analytics, email automation, project showcase & blog.
 
 ## Architecture
-- **Backend**: FastAPI + Motor (MongoDB), JWT auth, bcrypt password hashing, MOCKED SMTP email helper (replace by setting SMTP_* envs), zoneinfo for USA timezone-aware booking.
-- **Frontend**: React 19 + React Router, Tailwind + custom Swiss/high-contrast design system (Space Grotesk + IBM Plex Sans + JetBrains Mono), Sonner toasts, axios with cookie + bearer fallback.
-- **DB collections**: users, leads, projects, appointments, internship_applications, certificates, blog_posts, testimonials, team, visitors, login_attempts.
+- **Backend**: FastAPI + Motor (MongoDB), JWT auth + 2FA TOTP (pyotp), bcrypt password hashing, GoDaddy SMTP with branded HTML templates, Google Calendar/Meet OAuth, IPinfo geolocation, zoneinfo for timezone-aware booking, bleach HTML sanitizer for blog content.
+- **Frontend**: React 19 + React Router, Tailwind + custom Swiss/high-contrast design system (Space Grotesk + IBM Plex Sans + JetBrains Mono), Sonner toasts, axios with cookie + bearer fallback, TipTap rich-text editor for blog admin, qrcode.react for certificate QR codes.
+- **DB collections**: users (admins), leads, projects, appointments, internship_applications, certificates, blog_posts, testimonials, team, visitors, login_attempts, whatsapp_groups, google_oauth, google_oauth_states.
 
 ## Personas
-- USA SMB owner (clinic, salon, restaurant, gym) → contact / quote / consultation
-- USA / global customer → book appointment
+- USA / global SMB owner (clinic, salon, restaurant, gym) → contact / quote / consultation
+- USA / global customer → book appointment in their local 9 AM – 5 PM time
 - Indian student → apply for internship, verify certificate later
 - Admin / super_admin → CRM, projects, content, analytics
 
-## Implemented (Feb 2026 — Phase 1 MVP)
-- JWT auth + super_admin seed + brute-force lockout
-- Public site: Home (bento industries, hero, testimonials, CTA), Services (16 industries with detail), Projects grid + iframe/gallery detail page with click tracking, About, Contact (3-tab forms), Appointment (timezone-aware slot picker, no-double-book), Internships (30+ domains, application flow, success ID), Certificate Verification (search by ID/name with QR placeholder), Blog (categories + post detail)
-- Lead capture: contact / quote / consultation → MOCKED dual emails
-- Appointment booking with company TZ (America/New_York) + next-day-only + slot blocking + meeting link mock
-- Internship application with auto-generated CWT-INT-... application ID
-- Certificate auto-numbering CWT2026-NNNN + public verification
-- Admin panel: Dashboard KPIs, Leads CRM w/ status workflow, Appointments table, Internships table w/ status updates, Certificates create/list/delete, Projects CRUD, Blog CRUD, Testimonials CRUD, Team CRUD, Visitor Analytics (last 7 days chart, top pages, USA / unique / returning)
-- Visitor tracking hook fires on every public route change
+## Critical Notes
+- **Admin route is `/manage-cwt-portal-2026` (obfuscated). DO NOT use `/admin` — returns dummy 404.**
+- Admin login requires email + password + TOTP code. Recovery via TOTP secret in `users` collection.
+- `ADMIN_BASE` must be imported from `/app/frontend/src/lib/adminPath.js` (NOT from App.js — causes circular import).
+- Google OAuth uses manual URL exchange without PKCE.
+- Bleach HTML sanitizer allowlist now includes `<s>` and `<strike>` for TipTap strikethrough.
 
-## Deferred (Phase 2)
-- Google Calendar / Meet / Gmail
-- Real SMTP / Resend (helper in place, plug envs in)
-- Twilio SMS, WhatsApp Business
-- Meta Pixel, GA4, Search Console verification
-- Cloudflare Turnstile
-- AWS S3 / Cloudinary file uploads (resume upload is URL-only for now)
-- LinkedIn integration
-- Stripe / Razorpay / PayPal
-- Calendly fallback
-- Real IP geolocation (visitor.country/state/city are placeholders)
-- QR code rendering (currently icon placeholder)
-- Heatmap analytics
-- SEO sitemap / robots / schema markup endpoints
-- Audit logs collection
+## Implemented (as of Feb 2026)
+### Public site
+- Home, Services, Projects (grid + iframe gallery detail), About, Contact (3-tab forms with honeypot + rate limit), Appointment booking, Internships (categorised — 5 tracks, 52 domains), Certificate Verification (real scannable QR code), Blog (category filter + post detail with rich rendering)
+- Cookie banner, security headers, security middlewares
+
+### Appointment booking (timezone-aware — Feb 16 2026 update)
+- Slots are generated **in the client's selected timezone, 9 AM – 5 PM**, in 30-min increments.
+- Saturday open, Sunday closed.
+- A US client sees 9 AM – 5 PM EDT slots that land in admin's IST nighttime — admin accepted.
+- Date picker `min` and `defaultDay` computed against the client's selected TZ (not browser local).
+- Backend `/api/appointments/slots?day=YYYY-MM-DD&tz=IANA` returns UTC ISO timestamps; frontend renders them in client TZ.
+
+### Blog system (Feb 16 2026 update)
+- Public list filters drafts. Public post detail also returns 404 for drafts (fixed leak).
+- Admin: TipTap WYSIWYG editor (bold, italic, strike, H1/H2/H3, lists, blockquote, code block, link, image, hr, undo/redo).
+- Admin: Create + Edit + Delete + Draft/Publish toggle.
+- Admin: New endpoint `GET /api/admin/blog` returns drafts + published (auth required).
+
+### Internships (Feb 16 2026 update)
+- Page fixed (was crashing). Now renders 5 categorised tracks (Technology 27 domains, Design 5, Marketing 6, Business & Management 8, Commerce & MBA Friendly 6) totalling 52 domains.
+- Search filter works across categorised structure.
+
+### Admin panel
+- Dashboard KPIs, Leads CRM w/ status workflow
+- Appointments table (with Google Meet link)
+- Internships table w/ status updates
+- Certificates create/list/delete + auto-numbering CWT2026-NNNN
+- Blog (rich editor + draft system)
+- Projects, Testimonials, Team CRUD
+- Visitor Analytics with IPinfo geolocation (country/state/city/device/browser)
+- WhatsApp groups → internship domain mapping
+- 2FA setup/verify pages
+
+### Auth & security
+- JWT + httpOnly cookies + bearer fallback
+- TOTP 2FA mandatory for super_admin
+- Brute force lockout
+- Rate limiting + honeypot fields + security headers
+
+### Integrations
+- GoDaddy SMTP (branded HTML templates)
+- Google Calendar + Meet OAuth (manual URL exchange, no PKCE)
+- IPinfo geolocation
 
 ## Backlog Priorities
-- **P0**: Real SMTP env wiring, real QR code (qrcode lib), Google Calendar OAuth flow
-- **P1**: GA4 + Pixel + Turnstile, S3 resume uploads, schema markup, sitemap.xml
-- **P2**: Stripe checkout for paid plans, WhatsApp & Twilio, heatmap, LinkedIn share, audit log UI
+- **P0**: Project showcase polish (live iframe preview gallery)
+- **P1**: Twilio SMS / WhatsApp Business integration
+- **P2**: Email deliverability (SPF/DKIM/DMARC on GoDaddy DNS — requires user)
+- **P2**: Refactor `server.py` (1771 LOC) into routers (auth/blog/internships/appointments/certificates)
+- **Deferred**: Canva integration (user said "do later")
+- **Future**: Stripe payments, audit logs, heatmap analytics, schema markup endpoints
+
+## Areas needing improvement
+- `data-testid="apply-<slug>"` on Internships apply buttons currently uses `domain-apply-<slug>` — automation testers may search for the shorter prefix.
+- Pre-existing lint warnings (3 unescaped apostrophes in Appointment.jsx, 2 f-string-no-placeholder in server.py) — non-blocking.
+
+## Critical Endpoints
+- Public: `/api/leads`, `/api/projects`, `/api/appointments/slots?day=Y-M-D&tz=IANA`, `/api/appointments`, `/api/internships/apply`, `/api/certificates/verify?cert_id=...&name=...`, `/api/blog`, `/api/blog/{slug}`, `/api/testimonials`, `/api/team`, `/api/visitors/track`
+- Admin: `/api/admin/leads`, `/api/admin/blog` (list+CRUD), `/api/admin/appointments`, `/api/admin/internships`, `/api/admin/certificates`, `/api/admin/projects`, `/api/admin/team`, `/api/admin/analytics`, `/api/admin/stats`, `/api/admin/whatsapp-groups`
+- Auth: `/api/auth/login`, `/api/auth/refresh`, `/api/auth/logout`, `/api/auth/me`, `/api/auth/2fa/setup`, `/api/auth/2fa/verify`
+- Integrations: `/api/oauth/google/url`, `/api/oauth/calendar/callback`
+
+## Working Hours Config
+- `CLIENT_START_HOUR=9`, `CLIENT_END_HOUR=17` (env-overridable in `/app/backend/.env`)
+- `COMPANY_TIMEZONE=Asia/Kolkata` (only used as fallback for appointments without tz)
+- `SLOT_MIN=30`
+- Sunday closed; Mon–Sat open

@@ -781,21 +781,25 @@ async def project_click(project_id: str):
 # ---------------------------------------------------------------------------
 # Appointments
 # ---------------------------------------------------------------------------
+# Model: clients book in THEIR OWN local 9 AM – 5 PM window.
+# Admin (in IST) accepts that some meetings will fall during their nighttime —
+# this is intentional to keep the booking UX comfortable for US/EU clients.
 
-WORK_START_HOUR = int(os.environ.get("WORK_START_HOUR", "9"))
-WORK_END_HOUR = int(os.environ.get("WORK_END_HOUR", "19"))
+CLIENT_START_HOUR = int(os.environ.get("CLIENT_START_HOUR", "9"))   # 9 AM
+CLIENT_END_HOUR = int(os.environ.get("CLIENT_END_HOUR", "17"))      # 5 PM
 COMPANY_TZ = ZoneInfo(os.environ.get("COMPANY_TIMEZONE", "Asia/Kolkata"))
 SLOT_MIN = 30
-WORK_DAYS = {0, 1, 2, 3, 4, 5}  # Mon=0 .. Sat=5 ; Sunday(6) closed
+CLOSED_WEEKDAYS = {6}  # Sunday closed (in client tz). Sat (5) open.
 
 
-def _build_day_slots(day: date) -> List[datetime]:
-    """All possible slot starts on `day` in company tz, returned as UTC datetimes."""
-    if day.weekday() not in WORK_DAYS:
+def _build_day_slots(day: date, client_tz: ZoneInfo) -> List[datetime]:
+    """All possible slot starts on `day` (in client tz) between CLIENT_START_HOUR
+    and CLIENT_END_HOUR, returned as UTC datetimes."""
+    if day.weekday() in CLOSED_WEEKDAYS:
         return []
     slots = []
-    cursor = datetime.combine(day, dtime(WORK_START_HOUR, 0), tzinfo=COMPANY_TZ)
-    end = datetime.combine(day, dtime(WORK_END_HOUR, 0), tzinfo=COMPANY_TZ)
+    cursor = datetime.combine(day, dtime(CLIENT_START_HOUR, 0), tzinfo=client_tz)
+    end = datetime.combine(day, dtime(CLIENT_END_HOUR, 0), tzinfo=client_tz)
     while cursor < end:
         slots.append(cursor.astimezone(timezone.utc))
         cursor += timedelta(minutes=SLOT_MIN)
@@ -803,26 +807,36 @@ def _build_day_slots(day: date) -> List[datetime]:
 
 
 @api.get("/appointments/slots")
-async def available_slots(day: str = Query(..., description="YYYY-MM-DD in company tz")):
+async def available_slots(
+    day: str = Query(..., description="YYYY-MM-DD in CLIENT tz"),
+    tz: str = Query("Asia/Kolkata", description="IANA timezone of the booking client"),
+):
     try:
         target = date.fromisoformat(day)
     except Exception:
         raise HTTPException(400, "Invalid date format")
-    # Only allow next-day or later
-    today_company = datetime.now(COMPANY_TZ).date()
-    if target <= today_company:
-        return {"day": day, "slots": []}
+    try:
+        client_tz = ZoneInfo(tz)
+    except Exception:
+        client_tz = COMPANY_TZ
 
-    all_slots = _build_day_slots(target)
+    # Only allow next-day or later in CLIENT tz
+    today_client = datetime.now(client_tz).date()
+    if target <= today_client:
+        return {"day": day, "tz": tz, "slots": []}
+
+    all_slots = _build_day_slots(target, client_tz)
+    if not all_slots:
+        return {"day": day, "tz": tz, "slots": [], "duration_min": SLOT_MIN}
     booked = await db.appointments.find(
-        {"slot_utc": {"$gte": all_slots[0].isoformat() if all_slots else "",
-                      "$lt": (all_slots[-1] + timedelta(minutes=SLOT_MIN)).isoformat() if all_slots else ""},
+        {"slot_utc": {"$gte": all_slots[0].isoformat(),
+                      "$lt": (all_slots[-1] + timedelta(minutes=SLOT_MIN)).isoformat()},
          "status": {"$ne": "cancelled"}},
         {"_id": 0, "slot_utc": 1},
     ).to_list(500)
     booked_set = {b["slot_utc"] for b in booked}
     free = [s.isoformat() for s in all_slots if s.isoformat() not in booked_set]
-    return {"day": day, "slots": free, "duration_min": SLOT_MIN}
+    return {"day": day, "tz": tz, "slots": free, "duration_min": SLOT_MIN}
 
 
 @api.post("/appointments")
@@ -1400,7 +1414,7 @@ async def list_blog(category: Optional[str] = None):
 
 @api.get("/blog/{slug}")
 async def get_post(slug: str):
-    p = await db.blog_posts.find_one({"slug": slug}, {"_id": 0})
+    p = await db.blog_posts.find_one({"slug": slug, "is_published": True}, {"_id": 0})
     if not p:
         raise HTTPException(404, "Post not found")
     return p
