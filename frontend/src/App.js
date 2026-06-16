@@ -27,6 +27,8 @@ import AdminLeads from "@/pages/admin/AdminLeads";
 import AdminAppointments from "@/pages/admin/AdminAppointments";
 import AdminInternships from "@/pages/admin/AdminInternships";
 import AdminCertificates from "@/pages/admin/AdminCertificates";
+import AdminCertificateTemplate from "@/pages/admin/AdminCertificateTemplate";
+import AdminOfferLetters from "@/pages/admin/AdminOfferLetters";
 import AdminProjects from "@/pages/admin/AdminProjects";
 import AdminBlog from "@/pages/admin/AdminBlog";
 import AdminTestimonials from "@/pages/admin/AdminTestimonials";
@@ -76,6 +78,8 @@ function App() {
             <Route path="internships" element={<AdminInternships />} />
             <Route path="whatsapp-groups" element={<AdminWhatsAppGroups />} />
             <Route path="certificates" element={<AdminCertificates />} />
+            <Route path="certificate-template" element={<AdminCertificateTemplate />} />
+            <Route path="offer-letters" element={<AdminOfferLetters />} />
             <Route path="projects" element={<AdminProjects />} />
             <Route path="blog" element={<AdminBlog />} />
             <Route path="testimonials" element={<AdminTestimonials />} />

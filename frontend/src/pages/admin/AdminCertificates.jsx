@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Trash2, Plus, Link2 } from "lucide-react";
+import { Trash2, Plus, Link2, Printer } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import { INTERNSHIP_DOMAINS } from "../../lib/constants";
+import DocPrintPreview from "../../components/DocPrintPreview";
 
 const EMPTY = {
   application_id: "",
@@ -22,6 +23,8 @@ export default function AdminCertificates() {
   const [applications, setApplications] = useState([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
+  const [previewCert, setPreviewCert] = useState(null);
+  const [templatePages, setTemplatePages] = useState([]);
 
   const load = async () => {
     const [certsRes, appsRes] = await Promise.all([
@@ -33,6 +36,29 @@ export default function AdminCertificates() {
   };
 
   useEffect(() => { load().catch(() => {}); }, []);
+
+  useEffect(() => {
+    if (!previewCert) return;
+    api.get("/admin/doc-templates/certificate")
+      .then(({ data }) => setTemplatePages(data.pages || []))
+      .catch(() => setTemplatePages([]));
+  }, [previewCert]);
+
+  const formatDate = (s) => {
+    if (!s) return "";
+    const d = new Date(s);
+    if (Number.isNaN(d.getTime())) return s;
+    return d.toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
+  };
+
+  const certValues = (c) => ({
+    student_name: c.student_name || "",
+    certificate_id: c.certificate_id || "",
+    domain: c.domain || "",
+    duration: c.duration || "",
+    completion_date: formatDate(c.completion_date),
+    issue_date: formatDate(c.issue_date || c.completion_date),
+  });
 
   // Build a set of application_ids that already have certificates
   const certifiedAppIds = new Set(
@@ -179,12 +205,29 @@ export default function AdminCertificates() {
                     {c.letter_appreciation && <span className="bg-[#E53935]/30 text-[#ffaba8] text-[10px] font-mono-tag px-2 py-0.5">LOA</span>}
                   </div>
                 </Td>
-                <Td><button data-testid={`cert-delete-${c.id}`} onClick={() => del(c.id)} className="text-white/40 hover:text-[#E53935]"><Trash2 className="w-4 h-4" /></button></Td>
+                <Td><div className="flex items-center gap-3">
+                  <button
+                    onClick={() => setPreviewCert(c)}
+                    data-testid={`cert-print-${c.id}`}
+                    className="text-white/60 hover:text-[#4FA3FF] inline-flex items-center gap-1 text-xs"
+                  >
+                    <Printer className="w-4 h-4" /> Print
+                  </button>
+                  <button data-testid={`cert-delete-${c.id}`} onClick={() => del(c.id)} className="text-white/40 hover:text-[#E53935]"><Trash2 className="w-4 h-4" /></button>
+                </div></Td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      <DocPrintPreview
+        open={!!previewCert}
+        onClose={() => setPreviewCert(null)}
+        pages={templatePages}
+        values={previewCert ? certValues(previewCert) : {}}
+        title={previewCert ? `Certificate · ${previewCert.certificate_id} · ${previewCert.student_name}` : ""}
+      />
     </div>
   );
 }

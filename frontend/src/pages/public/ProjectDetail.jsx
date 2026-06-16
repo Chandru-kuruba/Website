@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useVisitorTracker } from "../../lib/tracker";
-import { ArrowUpRight, ExternalLink, Monitor, Image as ImageIcon } from "lucide-react";
+import { ArrowUpRight, ExternalLink, Monitor, Image as ImageIcon, X } from "lucide-react";
 
 export default function ProjectDetail() {
   const { id } = useParams();
   const [project, setProject] = useState(null);
   const [view, setView] = useState("iframe");
+  const [lightbox, setLightbox] = useState(null);
   useVisitorTracker(id);
 
   useEffect(() => {
@@ -63,13 +64,33 @@ export default function ProjectDetail() {
         </div>
 
         {view === "iframe" ? (
-          <div className="border border-border bg-white aspect-video overflow-hidden" data-testid="iframe-container">
-            <iframe
-              src={project.url}
-              title={project.name}
-              className="w-full h-full"
-              sandbox="allow-scripts allow-same-origin allow-forms"
-            />
+          <div className="border border-border bg-white" data-testid="iframe-container">
+            <div className="flex items-center justify-between bg-[#FAFAFA] border-b border-border px-4 py-2">
+              <div className="flex items-center gap-2 text-xs font-mono-tag text-[#4B5563]">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#E53935]" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[#FACC15]" />
+                <span className="w-2.5 h-2.5 rounded-full bg-[#22C55E]" />
+                <span className="ml-2 truncate max-w-md">{project.url}</span>
+              </div>
+              <a
+                href={project.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={trackClick}
+                data-testid="iframe-open-new-tab"
+                className="text-xs font-mono-tag text-[#002FA7] hover:underline inline-flex items-center gap-1"
+              >
+                Open in new tab <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <div className="aspect-video overflow-hidden">
+              <iframe
+                src={project.url}
+                title={project.name}
+                className="w-full h-full"
+                sandbox="allow-scripts allow-same-origin allow-forms"
+              />
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6" data-testid="screenshots-grid">
@@ -79,11 +100,38 @@ export default function ProjectDetail() {
               ? [project.thumbnail]
               : []
             ).map((src, i) => (
-              <img key={i} src={src} alt={`${project.name} screenshot ${i + 1}`} className="border border-border w-full" />
+              <button
+                key={i}
+                onClick={() => setLightbox(src)}
+                data-testid={`screenshot-${i}`}
+                className="block group relative overflow-hidden border border-border hover:border-[#002FA7] transition-colors duration-200"
+              >
+                <img src={src} alt={`${project.name} screenshot ${i + 1}`} className="w-full group-hover:scale-[1.02] transition-transform duration-500" />
+                <span className="absolute bottom-3 right-3 bg-[#0A0A0A]/70 text-white text-[10px] font-mono-tag px-2 py-1 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                  Click to enlarge
+                </span>
+              </button>
             ))}
             {(!project.screenshots || project.screenshots.length === 0) && !project.thumbnail && (
-              <div className="text-center text-[#9CA3AF] font-mono-tag py-12">No screenshots uploaded yet.</div>
+              <div className="text-center text-[#9CA3AF] font-mono-tag py-12 md:col-span-2">No screenshots uploaded yet.</div>
             )}
+          </div>
+        )}
+
+        {lightbox && (
+          <div
+            className="fixed inset-0 z-[80] bg-black/90 flex items-center justify-center p-6"
+            onClick={() => setLightbox(null)}
+            data-testid="screenshot-lightbox"
+          >
+            <button
+              onClick={() => setLightbox(null)}
+              data-testid="lightbox-close"
+              className="absolute top-6 right-6 text-white/80 hover:text-white"
+            >
+              <X className="w-6 h-6" />
+            </button>
+            <img src={lightbox} alt="screenshot" className="max-w-full max-h-full" />
           </div>
         )}
 

@@ -15,7 +15,7 @@ import base64
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime, timezone, timedelta, date, time as dtime
-from typing import List, Optional, Literal
+from typing import List, Optional, Literal, Dict
 
 import jwt
 import bcrypt
@@ -496,6 +496,41 @@ class VisitorIn(BaseModel):
 
 class LeadStatusUpdate(BaseModel):
     status: Literal["new", "contacted", "qualified", "won", "lost"]
+
+
+# Document template models (certificate + offer letter)
+class FieldOverlay(BaseModel):
+    key: str
+    label: str
+    x: float = 50.0          # % from left
+    y: float = 50.0          # % from top
+    font_size: int = 24
+    color: str = "#0A0A0A"
+    font_weight: str = "normal"   # 'normal' | 'bold'
+    font_family: str = "serif"
+    align: str = "center"          # 'left' | 'center' | 'right'
+    max_width: float = 60.0        # % of page width
+    placeholder: str = ""
+
+
+class TemplatePage(BaseModel):
+    image_b64: str
+    width: int = 1240
+    height: int = 1754
+    fields: List[FieldOverlay] = []
+
+
+class DocTemplateIn(BaseModel):
+    type: Literal["certificate", "offer_letter"]
+    pages: List[TemplatePage]
+
+
+class OfferLetterIn(BaseModel):
+    student_name: str
+    domain: str
+    issue_date: str
+    extra_fields: Dict[str, str] = {}
+    notes: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -1453,6 +1488,71 @@ async def update_post(post_id: str, payload: BlogPostIn, _: dict = Depends(requi
 @api.delete("/admin/blog/{post_id}")
 async def delete_post(post_id: str, _: dict = Depends(require_admin)):
     await db.blog_posts.delete_one({"id": post_id})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Document templates (certificate + offer letter)
+# ---------------------------------------------------------------------------
+
+@api.get("/admin/doc-templates/{tpl_type}")
+async def get_doc_template(tpl_type: str, _: dict = Depends(require_admin)):
+    if tpl_type not in ("certificate", "offer_letter"):
+        raise HTTPException(400, "Invalid template type")
+    doc = await db.doc_templates.find_one({"type": tpl_type}, {"_id": 0})
+    if not doc:
+        return {"type": tpl_type, "pages": []}
+    return doc
+
+
+@api.put("/admin/doc-templates/{tpl_type}")
+async def save_doc_template(tpl_type: str, payload: DocTemplateIn, _: dict = Depends(require_admin)):
+    if tpl_type != payload.type:
+        raise HTTPException(400, "Type mismatch")
+    if tpl_type not in ("certificate", "offer_letter"):
+        raise HTTPException(400, "Invalid template type")
+    data = payload.model_dump()
+    data["updated_at"] = now_utc().isoformat()
+    await db.doc_templates.update_one(
+        {"type": tpl_type},
+        {"$set": data, "$setOnInsert": {"id": new_id(), "created_at": data["updated_at"]}},
+        upsert=True,
+    )
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Offer Letters
+# ---------------------------------------------------------------------------
+
+@api.get("/admin/offer-letters")
+async def list_offer_letters(_: dict = Depends(require_admin)):
+    rows = await db.offer_letters.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    return rows
+
+
+@api.post("/admin/offer-letters")
+async def create_offer_letter(payload: OfferLetterIn, _: dict = Depends(require_admin)):
+    doc = payload.model_dump()
+    doc["id"] = new_id()
+    doc["offer_id"] = f"CWT-OL-{datetime.now(COMPANY_TZ).strftime('%Y%m')}-{secrets.token_hex(3).upper()}"
+    doc["created_at"] = now_utc().isoformat()
+    await db.offer_letters.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.get("/admin/offer-letters/{letter_id}")
+async def get_offer_letter(letter_id: str, _: dict = Depends(require_admin)):
+    doc = await db.offer_letters.find_one({"id": letter_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Not found")
+    return doc
+
+
+@api.delete("/admin/offer-letters/{letter_id}")
+async def delete_offer_letter(letter_id: str, _: dict = Depends(require_admin)):
+    await db.offer_letters.delete_one({"id": letter_id})
     return {"ok": True}
 
 
