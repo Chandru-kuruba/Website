@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Plus, Trash2, Printer, FileText, Settings, Link2 } from "lucide-react";
+import { Plus, Trash2, Printer, FileText, Settings, Link2, Download } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import SvgTemplateEditor from "../../components/SvgTemplateEditor";
 import DocPrintPreview from "../../components/DocPrintPreview";
@@ -145,6 +145,24 @@ export default function AdminOfferLetters() {
     if (!window.confirm("Delete offer letter?")) return;
     await api.delete(`/admin/offer-letters/${id}`);
     load();
+  };
+
+  const downloadPdf = async (l) => {
+    try {
+      const res = await api.get(`/admin/offer-letters/${l.id}/pdf`, { responseType: "blob" });
+      const blob = new Blob([res.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const safe = (l.student_name || "student").replace(/[^A-Za-z0-9_-]+/g, "_");
+      a.download = `OfferLetter_${safe}_${l.offer_id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || e.message || "Download failed");
+    }
   };
 
   return (
@@ -305,7 +323,14 @@ export default function AdminOfferLetters() {
                     <Td>{l.domain}</Td>
                     <Td className="font-mono-tag text-xs">{l.issue_date}</Td>
                     <Td>
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <button
+                          onClick={() => downloadPdf(l)}
+                          data-testid={`ol-download-${l.id}`}
+                          className="text-white/60 hover:text-green-400 inline-flex items-center gap-1 text-xs"
+                        >
+                          <Download className="w-4 h-4" /> PDF
+                        </button>
                         <button
                           onClick={() => setPreviewLetter(l)}
                           data-testid={`ol-print-${l.id}`}

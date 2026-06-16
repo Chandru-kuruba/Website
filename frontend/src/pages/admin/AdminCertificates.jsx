@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, formatApiError } from "../../lib/api";
+import { api, formatApiError, API_BASE } from "../../lib/api";
 import { toast } from "sonner";
-import { Trash2, Plus, Link2, Printer, Lock, CheckCircle2 } from "lucide-react";
+import { Trash2, Plus, Link2, Printer, Lock, CheckCircle2, Download, IndianRupee, Save, Loader2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import { INTERNSHIP_DOMAINS } from "../../lib/constants";
 import DocPrintPreview from "../../components/DocPrintPreview";
@@ -151,6 +151,8 @@ export default function AdminCertificates() {
         </button>
       </div>
 
+      <CertPriceQuickEdit />
+
       {open && (
         <form onSubmit={submit} className="bg-[#0A0A0A] border border-white/10 p-6 mb-8 grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="cert-form">
           {/* Offer Letter dropdown (preferred entry) */}
@@ -276,7 +278,18 @@ export default function AdminCertificates() {
                     {c.letter_appreciation && <span className="bg-[#E53935]/30 text-[#ffaba8] text-[10px] font-mono-tag px-2 py-0.5">LOA</span>}
                   </div>
                 </Td>
-                <Td><div className="flex items-center gap-3">
+                <Td><div className="flex items-center gap-3 flex-wrap">
+                  {(c.paid || c.require_payment === false) && (
+                    <a
+                      href={`${API_BASE}/certificates/${encodeURIComponent(c.certificate_id || "")}/pdf`}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-testid={`cert-download-${c.id}`}
+                      className="text-white/60 hover:text-green-400 inline-flex items-center gap-1 text-xs"
+                    >
+                      <Download className="w-4 h-4" /> PDF
+                    </a>
+                  )}
                   {c.require_payment && !c.paid && (
                     <button
                       onClick={() => markPaid(c.id)}
@@ -321,6 +334,78 @@ function In({ label, type = "text", value, onChange, testid, required }) {
     <div className="flex flex-col">
       <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">{label}</label>
       <input type={type} required={required} value={value} onChange={(e) => onChange(e.target.value)} data-testid={testid} className="bg-[#0A0A0A] border border-white/10 px-3 py-2.5 text-sm focus:outline-none focus:border-[#002FA7]" />
+    </div>
+  );
+}
+
+function CertPriceQuickEdit() {
+  const [amount, setAmount] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [original, setOriginal] = useState("");
+
+  useEffect(() => {
+    api.get("/admin/settings/certificate-pricing")
+      .then(({ data }) => {
+        setAmount(String(data.amount_inr || 499));
+        setOriginal(String(data.amount_inr || 499));
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      // Re-read full pricing object so we don't overwrite copy/features.
+      const { data: cur } = await api.get("/admin/settings/certificate-pricing");
+      const cleaned = {
+        ...cur,
+        amount_inr: Math.max(1, parseInt(amount, 10) || 0),
+      };
+      await api.put("/admin/settings/certificate-pricing", cleaned);
+      setOriginal(String(cleaned.amount_inr));
+      setAmount(String(cleaned.amount_inr));
+      toast.success(`Price set to ₹${cleaned.amount_inr}`);
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const dirty = String(amount) !== String(original);
+
+  return (
+    <div className="bg-[#0A0A0A] border border-white/10 p-5 mb-6 flex items-center gap-4 flex-wrap" data-testid="cert-price-quick">
+      <div className="flex items-center gap-2 text-[#E53935]">
+        <IndianRupee className="w-4 h-4" />
+        <span className="font-mono-tag text-xs uppercase tracking-[0.3em]">/ Certificate Price</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="text-white/40 font-mono-tag">₹</span>
+        <input
+          type="number"
+          min="1"
+          value={loading ? "" : amount}
+          onChange={(e) => setAmount(e.target.value)}
+          disabled={loading}
+          data-testid="cert-price-quick-input"
+          className="bg-black border border-white/10 text-white px-3 py-2 text-lg font-bold focus:outline-none focus:border-[#002FA7] w-32"
+        />
+      </div>
+      <button
+        onClick={save}
+        disabled={!dirty || saving || loading}
+        data-testid="cert-price-quick-save"
+        className="inline-flex items-center gap-2 bg-[#E53935] text-white px-4 py-2 text-sm hover:bg-[#b9211c] disabled:opacity-40 transition-colors duration-200"
+      >
+        {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+        {saving ? "Saving" : "Save Price"}
+      </button>
+      <div className="text-xs font-mono-tag text-white/40 ml-auto">
+        Edit full copy in <span className="text-[#9bb3ff]">Integrations</span>.
+      </div>
     </div>
   );
 }

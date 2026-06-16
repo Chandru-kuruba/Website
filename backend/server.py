@@ -14,6 +14,7 @@ import io
 import base64
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.mime.application import MIMEApplication
 from datetime import datetime, timezone, timedelta, date, time as dtime
 from typing import List, Optional, Literal, Dict
 
@@ -292,7 +293,13 @@ def html_to_text(html: str) -> str:
     return txt
 
 
-def send_email(to_email: str, subject: str, html_body: str, text_body: Optional[str] = None) -> bool:
+def send_email(
+    to_email: str,
+    subject: str,
+    html_body: str,
+    text_body: Optional[str] = None,
+    attachments: Optional[List[Dict]] = None,  # [{filename, mime, content}]
+) -> bool:
     smtp_host = os.environ.get("SMTP_HOST", "")
     smtp_port = int(os.environ.get("SMTP_PORT", "587") or 587)
     smtp_user = os.environ.get("SMTP_USER", "")
@@ -302,51 +309,334 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: Optional[
 
     if not smtp_host or not smtp_user:
         # MOCKED — log only
-        logger.info(f"[EMAIL MOCK] to={to_email} subject={subject}")
+        logger.info(f"[EMAIL MOCK] to={to_email} subject={subject} attachments={len(attachments or [])}")
         logger.info(f"[EMAIL MOCK] body_preview={(text_body or html_body)[:200]}")
         return True
 
     try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"] = f"Chand Web Technology <{smtp_from}>"
-        msg["To"] = to_email
-        msg["Reply-To"] = "chandru@chandwebtechnology.com"
-        # Better deliverability headers
-        msg["Message-ID"] = f"<{new_id()}@chandwebtechnology.com>"
-        msg["List-Unsubscribe"] = "<mailto:chandru@chandwebtechnology.com?subject=unsubscribe>"
-        msg["X-Mailer"] = "Chand Web Tech Platform"
-        msg["MIME-Version"] = "1.0"
-        # Plain text first (RFC: lowest fidelity first), then HTML — improves spam scores
+        # When there are attachments use a `mixed` container with an `alternative`
+        # part inside so HTML/plain still degrade gracefully.
+        outer = MIMEMultipart("mixed") if attachments else MIMEMultipart("alternative")
+        outer["Subject"] = subject
+        outer["From"] = f"Chand Web Technology <{smtp_from}>"
+        outer["To"] = to_email
+        outer["Reply-To"] = "chandru@chandwebtechnology.com"
+        outer["Message-ID"] = f"<{new_id()}@chandwebtechnology.com>"
+        outer["List-Unsubscribe"] = "<mailto:chandru@chandwebtechnology.com?subject=unsubscribe>"
+        outer["X-Mailer"] = "Chand Web Tech Platform"
+        outer["MIME-Version"] = "1.0"
+
         plain = text_body or html_to_text(html_body)
-        msg.attach(MIMEText(plain, "plain", "utf-8"))
-        msg.attach(MIMEText(html_body, "html", "utf-8"))
+        if attachments:
+            alt = MIMEMultipart("alternative")
+            alt.attach(MIMEText(plain, "plain", "utf-8"))
+            alt.attach(MIMEText(html_body, "html", "utf-8"))
+            outer.attach(alt)
+            for att in attachments:
+                if not att or not att.get("content"):
+                    continue
+                mime = att.get("mime") or "application/octet-stream"
+                maintype, _, subtype = mime.partition("/")
+                if maintype == "application":
+                    part = MIMEApplication(att["content"], _subtype=subtype or "octet-stream")
+                else:
+                    from email.mime.base import MIMEBase
+                    from email import encoders
+                    part = MIMEBase(maintype or "application", subtype or "octet-stream")
+                    part.set_payload(att["content"])
+                    encoders.encode_base64(part)
+                part.add_header(
+                    "Content-Disposition",
+                    "attachment",
+                    filename=att.get("filename", "attachment.bin"),
+                )
+                outer.attach(part)
+        else:
+            outer.attach(MIMEText(plain, "plain", "utf-8"))
+            outer.attach(MIMEText(html_body, "html", "utf-8"))
 
         if use_ssl:
-            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as s:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=20) as s:
                 s.login(smtp_user, smtp_pass)
-                s.sendmail(smtp_from, [to_email], msg.as_string())
+                s.sendmail(smtp_from, [to_email], outer.as_string())
         else:
-            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as s:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=20) as s:
                 s.ehlo()
                 s.starttls()
                 s.ehlo()
                 s.login(smtp_user, smtp_pass)
-                s.sendmail(smtp_from, [to_email], msg.as_string())
-        logger.info(f"[EMAIL SENT] to={to_email} subject={subject}")
+                s.sendmail(smtp_from, [to_email], outer.as_string())
+        logger.info(f"[EMAIL SENT] to={to_email} subject={subject} attachments={len(attachments or [])}")
         return True
     except Exception as e:
         logger.error(f"[EMAIL ERROR] to={to_email} :: {e}")
         return False
 
 
-def send_email_async(to_email: str, subject: str, html_body: str, text_body: Optional[str] = None) -> None:
+def send_email_async(
+    to_email: str,
+    subject: str,
+    html_body: str,
+    text_body: Optional[str] = None,
+    attachments: Optional[List[Dict]] = None,
+) -> None:
     """Fire-and-forget email send so HTTP responses aren't blocked by SMTP."""
     threading.Thread(
         target=send_email,
-        args=(to_email, subject, html_body, text_body),
+        args=(to_email, subject, html_body, text_body, attachments),
         daemon=True,
     ).start()
+
+
+# ---------------------------------------------------------------------------
+# PDF generation — render SVG template (bg image + svg overlay) to PDF
+# ---------------------------------------------------------------------------
+
+_TOKEN_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
+
+
+def _xml_escape(s) -> str:
+    s = "" if s is None else str(s)
+    return (
+        s.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def _substitute_svg(svg: str, values: Dict[str, str]) -> str:
+    def repl(m):
+        k = m.group(1)
+        v = values.get(k)
+        if v is None or v == "":
+            return ""
+        # Data URIs (e.g. {{QR_CODE}}) must NOT be XML-escaped
+        if isinstance(v, str) and v.startswith("data:"):
+            return v
+        return _xml_escape(v)
+
+    return _TOKEN_RE.sub(repl, svg or "")
+
+
+def _generate_qr_data_uri(text: str) -> str:
+    """Build a small PNG QR code data URI using qrcode (pure python)."""
+    try:
+        import qrcode
+        qr = qrcode.QRCode(border=0, box_size=8, error_correction=qrcode.constants.ERROR_CORRECT_M)
+        qr.add_data(text)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="black", back_color="white")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception as e:
+        logger.warning(f"QR generation failed: {e}")
+        return ""
+
+
+def _decode_data_uri(data_uri: str) -> Optional[bytes]:
+    """Convert a base64 data URI to raw bytes, returning None on failure."""
+    if not data_uri or "," not in data_uri:
+        return None
+    try:
+        return base64.b64decode(data_uri.split(",", 1)[1])
+    except Exception:
+        return None
+
+
+def _parse_svg_dimensions(svg: str) -> Optional[tuple]:
+    """Best-effort: read width/height from viewBox or root <svg> attrs."""
+    if not svg:
+        return None
+    vb = re.search(r'viewBox\s*=\s*["\']\s*([0-9.\-\s,]+)["\']', svg, re.IGNORECASE)
+    if vb:
+        nums = [float(x) for x in re.split(r"[\s,]+", vb.group(1).strip()) if x]
+        if len(nums) == 4 and nums[2] > 0 and nums[3] > 0:
+            return (int(nums[2]), int(nums[3]))
+    svg_tag = re.search(r"<svg\b[^>]*>", svg, re.IGNORECASE)
+    if svg_tag:
+        w = re.search(r'\swidth\s*=\s*["\']?(\d+(?:\.\d+)?)', svg_tag.group(0), re.IGNORECASE)
+        h = re.search(r'\sheight\s*=\s*["\']?(\d+(?:\.\d+)?)', svg_tag.group(0), re.IGNORECASE)
+        if w and h:
+            return (int(float(w.group(1))), int(float(h.group(1))))
+    return None
+
+
+def render_template_pdf(
+    svg_pages: List[Dict], values: Dict[str, str], qr_url: Optional[str] = None
+) -> Optional[bytes]:
+    """
+    Render a multi-page SVG template (bg image + svg overlay per page) to a
+    single PDF and return the bytes. Returns None on failure / no content.
+    """
+    if not svg_pages:
+        return None
+    try:
+        import cairosvg
+        from PIL import Image
+    except ImportError as e:
+        logger.warning(f"PDF generation libs unavailable: {e}")
+        return None
+
+    # Inject the QR code data URI if the template references it.
+    enriched_values = dict(values)
+    placeholders = set()
+    for p in svg_pages:
+        placeholders.update(_TOKEN_RE.findall(p.get("svg") or ""))
+    if "QR_CODE" in placeholders and qr_url and not enriched_values.get("QR_CODE"):
+        enriched_values["QR_CODE"] = _generate_qr_data_uri(qr_url)
+
+    page_images: List["Image.Image"] = []
+
+    for page in svg_pages:
+        bg_uri = page.get("background_b64") or ""
+        svg_raw = page.get("svg") or ""
+
+        # Resolve target dimensions: prefer SVG viewBox, then bg natural size
+        dims = _parse_svg_dimensions(svg_raw)
+        bg_bytes = _decode_data_uri(bg_uri) if bg_uri else None
+        bg_img = None
+        if bg_bytes:
+            try:
+                bg_img = Image.open(io.BytesIO(bg_bytes)).convert("RGB")
+            except Exception as e:
+                logger.warning(f"bg image decode failed: {e}")
+                bg_img = None
+
+        if not dims and bg_img:
+            dims = bg_img.size
+        if not dims:
+            dims = (794, 1123)  # A4 portrait fallback
+
+        canvas = Image.new("RGB", dims, "white")
+        if bg_img:
+            canvas.paste(bg_img.resize(dims, Image.LANCZOS), (0, 0))
+
+        if svg_raw.strip():
+            filled = _substitute_svg(svg_raw, enriched_values)
+            try:
+                # cairosvg renders the SVG at its natural dimensions; the
+                # canvas already matches.
+                png_bytes = cairosvg.svg2png(
+                    bytestring=filled.encode("utf-8"),
+                    output_width=dims[0],
+                    output_height=dims[1],
+                )
+                overlay = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+                canvas_rgba = canvas.convert("RGBA")
+                canvas_rgba.alpha_composite(overlay)
+                canvas = canvas_rgba.convert("RGB")
+            except Exception as e:
+                logger.warning(f"svg2png failed: {e}")
+
+        page_images.append(canvas)
+
+    if not page_images:
+        return None
+
+    out = io.BytesIO()
+    first, *rest = page_images
+    first.save(
+        out,
+        format="PDF",
+        save_all=True,
+        append_images=rest,
+        resolution=150.0,
+    )
+    return out.getvalue()
+
+
+async def build_offer_letter_pdf(offer: Dict, frontend_url: str) -> Optional[bytes]:
+    """Pull the offer letter template + offer values, render PDF bytes."""
+    tpl = await db.doc_templates.find_one({"type": "offer_letter"})
+    if not tpl:
+        return None
+    pages = tpl.get("svg_pages") or []
+    if not pages and tpl.get("svg"):
+        pages = [{"background_b64": "", "svg": tpl["svg"]}]
+    if not pages:
+        return None
+    values = _offer_letter_values(offer)
+    return render_template_pdf(pages, values)
+
+
+async def build_certificate_pdf(cert: Dict, frontend_url: str) -> Optional[bytes]:
+    """Pull the certificate template + cert values, render PDF bytes."""
+    tpl = await db.doc_templates.find_one({"type": "certificate"})
+    if not tpl:
+        return None
+    pages = tpl.get("svg_pages") or []
+    if not pages and tpl.get("svg"):
+        pages = [{"background_b64": "", "svg": tpl["svg"]}]
+    if not pages:
+        return None
+    values = _certificate_values(cert)
+    qr_url = f"{frontend_url.rstrip('/')}/verify-certificate?id={cert.get('certificate_id', '')}"
+    return render_template_pdf(pages, values, qr_url=qr_url)
+
+
+def _friendly_date(s) -> str:
+    if not s:
+        return ""
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).strftime("%d %B %Y")
+    except Exception:
+        pass
+    try:
+        return datetime.strptime(str(s)[:10], "%Y-%m-%d").strftime("%d %B %Y")
+    except Exception:
+        return str(s)
+
+
+def _certificate_values(c: Dict) -> Dict[str, str]:
+    name = c.get("student_name") or ""
+    cid = c.get("certificate_id") or ""
+    return {
+        # UPPER (matches the user's CWT SVG)
+        "STUDENT_NAME": name,
+        "INTERNSHIP_DOMAIN": c.get("domain") or "",
+        "START_DATE": _friendly_date(c.get("start_date") or c.get("from_date")),
+        "END_DATE": _friendly_date(c.get("completion_date") or c.get("till_date")),
+        "CERTIFICATE_ID": cid,
+        "ISSUE_DATE": _friendly_date(c.get("issue_date") or c.get("completion_date")),
+        # lowercase aliases
+        "name": name,
+        "student_name": name,
+        "id": cid,
+        "certificate_id": cid,
+        "domain": c.get("domain") or "",
+        "duration": c.get("duration") or "",
+        "from_date": _friendly_date(c.get("start_date")),
+        "till_date": _friendly_date(c.get("completion_date")),
+        "completion_date": _friendly_date(c.get("completion_date")),
+        "issue_date": _friendly_date(c.get("issue_date") or c.get("completion_date")),
+        "date": _friendly_date(c.get("issue_date") or c.get("completion_date")),
+    }
+
+
+def _offer_letter_values(l: Dict) -> Dict[str, str]:
+    name = l.get("student_name") or ""
+    oid = l.get("offer_id") or ""
+    base = {
+        "name": name,
+        "student_name": name,
+        "domain": l.get("domain") or "",
+        "id": oid,
+        "offer_id": oid,
+        "issue_date": _friendly_date(l.get("issue_date")),
+        "stipend": l.get("stipend") or "",
+        "allowance": l.get("allowance") or "",
+        "acceptance_date": _friendly_date(l.get("acceptance_date")),
+        "start_date": _friendly_date(l.get("start_date")),
+        "end_date": _friendly_date(l.get("end_date")),
+        "from_date": _friendly_date(l.get("start_date")),
+        "till_date": _friendly_date(l.get("end_date")),
+    }
+    # Merge any free-form extras saved during issuance
+    for k, v in (l.get("extra_fields") or {}).items():
+        base.setdefault(k, v)
+    return base
 
 
 # ---------------------------------------------------------------------------
@@ -1549,60 +1839,40 @@ async def create_certificate(payload: CertificateIn, _: dict = Depends(require_a
             {"$set": {"status": "certificate_issued", "certificate_id": cert_id}},
         )
 
-    # Send the "your certificate is ready — pay to unlock" email
+    # Send the "your certificate is ready" email. We deliberately do NOT mention
+    # payment here — the student just sees a friendly congratulations + a link
+    # to view their certificate. The pay-to-unlock copy lives on the verify page.
     if payload.student_email:
-        pay_url = f"{os.environ.get('FRONTEND_URL','')}/verify-certificate?id={cert_id}"
-        if doc.get("require_payment"):
-            cert_html = (
-                f"<p>Congratulations, <b>{payload.student_name}</b>!</p>"
-                f"<p>You've successfully completed the <b>{payload.domain}</b> internship at Chand Web Technology. Your verifiable completion certificate has been generated and is waiting for you.</p>"
-                f"<div style='background:#f9fafb;border-left:3px solid #E53935;padding:14px 18px;margin:14px 0;'>"
-                f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Certificate ID</div>"
-                f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{cert_id}</div>"
-                f"</div>"
-                f"<p><b>One-time fee:</b> ₹{pricing['amount_inr']} — covers all technical, hosting, certificate generation &amp; lifetime verification costs.</p>"
-                f"<p>Click the button below to unlock your certificate, download the PDF and start sharing your achievement.</p>"
-            )
-            send_email_async(
-                payload.student_email,
-                f"Get your certificate — {cert_id}",
-                render_email_template(
-                    title="Your certificate is ready",
-                    preheader=f"Unlock and download your {payload.domain} completion certificate.",
-                    body_html=cert_html,
-                    cta_label=f"Get your certificate · ₹{pricing['amount_inr']}",
-                    cta_url=pay_url,
-                ),
-            )
-        else:
-            extras = []
-            if payload.letter_recommendation:
-                extras.append("Letter of Recommendation")
-            if payload.letter_appreciation:
-                extras.append("Letter of Appreciation")
-            extras_html = ""
-            if extras:
-                extras_html = "<p style='margin-top:8px;'>We've also enclosed: <b>" + " &amp; ".join(extras) + "</b>.</p>"
-            cert_html = (
-                f"<p>Congratulations, <b>{payload.student_name}</b>!</p>"
-                f"<p>Your internship completion certificate for <b>{payload.domain}</b> is now available and verifiable.</p>"
-                f"<div style='background:#f9fafb;border-left:3px solid #E53935;padding:14px 18px;margin:14px 0;'>"
-                f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Certificate ID</div>"
-                f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{cert_id}</div>"
-                f"</div>"
-                f"{extras_html}"
-            )
-            send_email_async(
-                payload.student_email,
-                f"Your certificate is ready — {cert_id}",
-                render_email_template(
-                    title="Certificate issued",
-                    preheader=f"Your {payload.domain} internship certificate is now verifiable.",
-                    body_html=cert_html,
-                    cta_label="Verify certificate",
-                    cta_url=pay_url,
-                ),
-            )
+        view_url = f"{os.environ.get('FRONTEND_URL','')}/verify-certificate?id={cert_id}"
+        extras = []
+        if payload.letter_recommendation:
+            extras.append("Letter of Recommendation")
+        if payload.letter_appreciation:
+            extras.append("Letter of Appreciation")
+        extras_html = ""
+        if extras:
+            extras_html = "<p style='margin-top:8px;'>We've also enclosed: <b>" + " &amp; ".join(extras) + "</b>.</p>"
+        cert_html = (
+            f"<p>Congratulations, <b>{payload.student_name}</b>!</p>"
+            f"<p>You've successfully completed the <b>{payload.domain}</b> internship at Chand Web Technology. Your verifiable completion certificate is ready and waiting for you.</p>"
+            f"<div style='background:#f9fafb;border-left:3px solid #E53935;padding:14px 18px;margin:14px 0;'>"
+            f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Certificate ID</div>"
+            f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{cert_id}</div>"
+            f"</div>"
+            f"{extras_html}"
+            f"<p>Click the button below to view your certificate and download the PDF.</p>"
+        )
+        send_email_async(
+            payload.student_email,
+            f"Your certificate is ready — {cert_id}",
+            render_email_template(
+                title="Your certificate is ready",
+                preheader=f"View and download your {payload.domain} completion certificate.",
+                body_html=cert_html,
+                cta_label="View your certificate",
+                cta_url=view_url,
+            ),
+        )
     doc.pop("_id", None)
     return doc
 
@@ -1621,14 +1891,91 @@ async def delete_certificate(cid: str, _: dict = Depends(require_admin)):
 
 @api.post("/admin/certificates/{cid}/mark-paid")
 async def admin_mark_paid(cid: str, _: dict = Depends(require_admin)):
-    """Manual override for offline / cash payments."""
-    res = await db.certificates.update_one(
+    """Manual override for offline / cash payments — also emails the PDF."""
+    cert = await db.certificates.find_one({"id": cid})
+    if not cert:
+        raise HTTPException(404, "Certificate not found")
+    await db.certificates.update_one(
         {"id": cid},
         {"$set": {"paid": True, "paid_at": now_utc().isoformat(), "payment_method": "manual"}},
     )
-    if res.matched_count == 0:
-        raise HTTPException(404, "Certificate not found")
+    if cert.get("student_email"):
+        latest = await db.certificates.find_one({"id": cid}) or cert
+        attachments = []
+        pdf_bytes = await build_certificate_pdf(latest, os.environ.get("FRONTEND_URL", ""))
+        if pdf_bytes:
+            safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", cert.get("student_name") or "student")
+            attachments.append({
+                "filename": f"Certificate_{safe_name}_{cert.get('certificate_id')}.pdf",
+                "mime": "application/pdf",
+                "content": pdf_bytes,
+            })
+        cert_html = (
+            f"<p>Hi <b>{cert.get('student_name')}</b>,</p>"
+            f"<p>Your verifiable completion certificate for the <b>{cert.get('domain')}</b> internship is attached to this email as a PDF.</p>"
+            f"<div style='background:#f9fafb;border-left:3px solid #16a34a;padding:14px 18px;margin:14px 0;'>"
+            f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Certificate ID</div>"
+            f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{cert.get('certificate_id')}</div>"
+            f"</div>"
+            f"<p>You can also view and re-download it at any time from the public verification portal.</p>"
+        )
+        send_email_async(
+            cert["student_email"],
+            f"Your certificate · {cert.get('certificate_id')}",
+            render_email_template(
+                title="Your certificate is here",
+                preheader="Your verifiable completion certificate is attached.",
+                body_html=cert_html,
+                cta_label="View your certificate",
+                cta_url=f"{os.environ.get('FRONTEND_URL','')}/verify-certificate?id={cert.get('certificate_id')}",
+            ),
+            attachments=attachments,
+        )
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Public certificate PDF download — only when unlocked (paid OR free-tier)
+# ---------------------------------------------------------------------------
+
+@api.get("/certificates/{cert_id}/pdf")
+async def download_certificate_pdf(cert_id: str):
+    cid = (cert_id or "").upper().strip()
+    cert = await db.certificates.find_one({"certificate_id": cid})
+    if not cert:
+        raise HTTPException(404, "Certificate not found")
+    if cert.get("require_payment") and not cert.get("paid"):
+        raise HTTPException(402, "Certificate is locked — payment required")
+    pdf_bytes = await build_certificate_pdf(cert, os.environ.get("FRONTEND_URL", ""))
+    if not pdf_bytes:
+        raise HTTPException(500, "Certificate template not configured")
+    safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", cert.get("student_name") or "student")
+    filename = f"Certificate_{safe_name}_{cid}.pdf"
+    from fastapi.responses import Response as FastAPIResponse
+    return FastAPIResponse(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# Admin can download/print any offer letter as PDF on demand
+@api.get("/admin/offer-letters/{letter_id}/pdf")
+async def admin_download_offer_pdf(letter_id: str, _: dict = Depends(require_admin)):
+    offer = await db.offer_letters.find_one({"id": letter_id})
+    if not offer:
+        raise HTTPException(404, "Offer letter not found")
+    pdf_bytes = await build_offer_letter_pdf(offer, os.environ.get("FRONTEND_URL", ""))
+    if not pdf_bytes:
+        raise HTTPException(500, "Offer letter template not configured")
+    safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", offer.get("student_name") or "student")
+    filename = f"OfferLetter_{safe_name}_{offer.get('offer_id')}.pdf"
+    from fastapi.responses import Response as FastAPIResponse
+    return FastAPIResponse(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1729,26 +2076,40 @@ async def verify_payment(payload: PaymentVerifyIn):
         },
     )
 
-    # Confirmation email
+    # Confirmation email — attach the certificate PDF
     if cert.get("student_email"):
         cert_html = (
-            f"<p>Payment received, <b>{cert.get('student_name')}</b>! Your certificate is now unlocked and verifiable.</p>"
+            f"<p>Hi <b>{cert.get('student_name')}</b>,</p>"
+            f"<p>Your verifiable completion certificate for the <b>{cert.get('domain')}</b> internship at Chand Web Technology is attached to this email as a PDF.</p>"
             f"<div style='background:#f9fafb;border-left:3px solid #16a34a;padding:14px 18px;margin:14px 0;'>"
             f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Certificate ID</div>"
             f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{cert.get('certificate_id')}</div>"
             f"</div>"
-            f"<p>You can now download the PDF and verify it at any time using the public portal.</p>"
+            f"<p>You can also view and re-download your certificate any time using the verification link below — anyone with the link can confirm its authenticity.</p>"
         )
+        # Re-read the updated cert document so the PDF reflects paid + dates
+        latest = await db.certificates.find_one({"id": cert["id"]}) or cert
+        attachments = []
+        pdf_bytes = await build_certificate_pdf(latest, os.environ.get("FRONTEND_URL", ""))
+        if pdf_bytes:
+            safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", cert.get("student_name") or "student")
+            attachments.append({
+                "filename": f"Certificate_{safe_name}_{cert.get('certificate_id')}.pdf",
+                "mime": "application/pdf",
+                "content": pdf_bytes,
+            })
+
         send_email_async(
             cert["student_email"],
-            f"Payment received — your certificate {cert.get('certificate_id')} is unlocked",
+            f"Your certificate · {cert.get('certificate_id')}",
             render_email_template(
-                title="Certificate unlocked",
-                preheader="Your payment was received. Your certificate is now verifiable.",
+                title="Your certificate is here",
+                preheader="Your verifiable completion certificate is attached.",
                 body_html=cert_html,
                 cta_label="View your certificate",
                 cta_url=f"{os.environ.get('FRONTEND_URL','')}/verify-certificate?id={cert.get('certificate_id')}",
             ),
+            attachments=attachments,
         )
     return {"ok": True, "certificate_id": cert.get("certificate_id")}
 
@@ -1912,25 +2273,37 @@ async def create_offer_letter(payload: OfferLetterIn, _: dict = Depends(require_
             {"$set": {"status": "offer_issued", "offer_id": doc["offer_id"]}},
         )
 
-    # Notify the student (if email present)
+    # Notify the student (if email present) — attach the actual PDF
     if payload.student_email:
         ol_html = (
             f"<p>Hi <b>{payload.student_name}</b>,</p>"
-            f"<p>Congratulations! Your offer letter for the <b>{payload.domain}</b> internship at Chand Web Technology has been generated.</p>"
+            f"<p>Congratulations! Your offer letter for the <b>{payload.domain}</b> internship at Chand Web Technology has been generated and is attached to this email as a PDF.</p>"
             f"<div style='background:#f9fafb;border-left:3px solid #002FA7;padding:14px 18px;margin:14px 0;'>"
             f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Offer ID</div>"
             f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{doc['offer_id']}</div>"
             f"</div>"
-            f"<p>Our team will share the printed/PDF offer letter shortly. After you complete the internship, your completion certificate will be issued from this offer.</p>"
+            f"<p>Please review the attached letter carefully. After accepting, your internship onboarding details will follow. We're excited to have you on the team.</p>"
         )
+
+        attachments = []
+        pdf_bytes = await build_offer_letter_pdf(doc, os.environ.get("FRONTEND_URL", ""))
+        if pdf_bytes:
+            safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", payload.student_name) or "student"
+            attachments.append({
+                "filename": f"OfferLetter_{safe_name}_{doc['offer_id']}.pdf",
+                "mime": "application/pdf",
+                "content": pdf_bytes,
+            })
+
         send_email_async(
             payload.student_email,
             f"Offer Letter — {payload.domain} Internship · {doc['offer_id']}",
             render_email_template(
                 title="Your offer letter is ready",
-                preheader=f"{payload.domain} internship offer letter has been generated.",
+                preheader=f"{payload.domain} internship offer letter is attached.",
                 body_html=ol_html,
             ),
+            attachments=attachments,
         )
 
     doc.pop("_id", None)

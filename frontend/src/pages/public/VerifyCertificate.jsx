@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api } from "../../lib/api";
-import { Search, ShieldCheck, ShieldAlert, Lock, CheckCircle2, Loader2, Shield } from "lucide-react";
+import { api, API_BASE } from "../../lib/api";
+import { Search, ShieldCheck, ShieldAlert, Lock, CheckCircle2, Loader2, Shield, Download } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { openRazorpayForCertificate } from "../../lib/razorpay";
@@ -134,6 +134,7 @@ export default function VerifyCertificate() {
 }
 
 function ValidCertificateCard({ certificate }) {
+  const downloadUrl = `${API_BASE}/certificates/${encodeURIComponent(certificate.certificate_id)}/pdf`;
   return (
     <div className="mt-8 bg-white border-2 border-[#002FA7] p-8" data-testid="verify-result-valid">
       <div className="flex items-center gap-3 text-[#002FA7]">
@@ -168,6 +169,17 @@ function ValidCertificateCard({ certificate }) {
               )}
             </div>
           )}
+          <div className="pt-4">
+            <a
+              href={downloadUrl}
+              target="_blank"
+              rel="noreferrer"
+              data-testid="verify-download-pdf"
+              className="inline-flex items-center gap-2 bg-[#002FA7] text-white px-5 py-3 text-sm font-medium hover:bg-[#001F75] transition-colors duration-200"
+            >
+              <Download className="w-4 h-4" /> Download PDF
+            </a>
+          </div>
         </div>
         <div className="border border-border p-4 flex flex-col items-center justify-center bg-[#FAFAFA]">
           <div className="bg-white border border-border p-2" data-testid="qr-code">
