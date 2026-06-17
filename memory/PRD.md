@@ -22,6 +22,20 @@ Clone https://github.com/Chandru-kuruba/Website (branch: `second-push`) and run 
 - Restarted supervisor: backend + frontend both RUNNING
 - Verified: `/api/` returns 200, admin login (`admin@chandwebtech.com`) returns 200, home page renders
 
+## Feature Added (Jan 2026) — Admin-editable Legal Pages
+- New MongoDB collection `legal_pages` (unique index on `slug`), seeded with default Terms & Privacy on startup
+- Backend endpoints (in `/app/backend/server.py`):
+  - `GET  /api/legal/{slug}` — public
+  - `GET  /api/admin/legal/{slug}` — admin
+  - `PUT  /api/admin/legal/{slug}` — admin (bleach-sanitised HTML, strips `<script>` etc.)
+  - Only slugs `terms` and `privacy` accepted (else 404)
+- Frontend:
+  - Public routes `/terms` and `/privacy` rendered by `pages/public/LegalPage.jsx`
+  - Admin route `${ADMIN_BASE}/legal` rendered by `pages/admin/AdminLegal.jsx` — tabbed editor (Terms / Privacy) using existing `RichEditor` (TipTap), with live preview toggle
+  - Footer of `PublicLayout` now exposes Terms / Privacy links
+  - Admin sidebar (`AdminLayout`) gets a new "Legal Pages" nav entry (Scale icon)
+- Verified end-to-end: edits via admin reflect on the public page; XSS attempts (script tag) are stripped server-side; anonymous PUT returns 401
+
 ## Known Notes
 - `.env` contains LIVE Razorpay keys and real SMTP credentials (user explicitly chose "use as-is")
 - `requirements.txt` has a pip resolver conflict between pinned `litellm==1.80.0` wheel and `emergentintegrations==0.2.0`; both are already installed in the venv so app runs fine. Use `--no-deps` when re-installing.

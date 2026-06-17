@@ -875,6 +875,11 @@ class CertificatePricingIn(BaseModel):
     features: List[str] = []
 
 
+class LegalPageIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1)
+
+
 class PaymentOrderIn(BaseModel):
     certificate_id: str
 
@@ -1742,6 +1747,146 @@ async def update_cert_pricing(payload: CertificatePricingIn, _: dict = Depends(r
     return {"ok": True}
 
 
+# ---------------------------------------------------------------------------
+# Legal pages (Terms & Privacy) — admin editable
+# ---------------------------------------------------------------------------
+
+LEGAL_SLUGS = {"terms", "privacy"}
+
+DEFAULT_LEGAL = {
+    "terms": {
+        "title": "Terms & Conditions",
+        "content": (
+            "<h2>1. Acceptance of Terms</h2>"
+            "<p>By accessing or using the services provided by Chand Web Technology Private Limited "
+            "(\"Company\", \"we\", \"us\"), you agree to be bound by these Terms & Conditions.</p>"
+            "<h2>2. Services</h2>"
+            "<p>We provide software development, web design, internship programs, and related "
+            "consulting services. The scope of every engagement is documented separately in a "
+            "proposal or statement of work.</p>"
+            "<h2>3. Payments</h2>"
+            "<p>Fees, milestones, and refund policy are governed by the specific agreement signed "
+            "between you and the Company. Online payments are processed via Razorpay.</p>"
+            "<h2>4. Intellectual Property</h2>"
+            "<p>All trademarks, logos and content on this website are the property of Chand Web "
+            "Technology Private Limited unless otherwise stated.</p>"
+            "<h2>5. Limitation of Liability</h2>"
+            "<p>To the maximum extent permitted by law, the Company shall not be liable for any "
+            "indirect, incidental or consequential damages arising out of the use of our services.</p>"
+            "<h2>6. Governing Law</h2>"
+            "<p>These terms are governed by the laws of India. Disputes shall be subject to the "
+            "exclusive jurisdiction of the courts at Bengaluru, Karnataka.</p>"
+            "<h2>7. Contact</h2>"
+            "<p>For any questions about these Terms, please email "
+            "<a href=\"mailto:chandru@chandwebtechnology.com\">chandru@chandwebtechnology.com</a>.</p>"
+        ),
+    },
+    "privacy": {
+        "title": "Privacy Policy",
+        "content": (
+            "<h2>1. Information We Collect</h2>"
+            "<p>We collect information you provide directly (such as name, email, phone, and "
+            "details submitted via forms) and basic technical data (IP address, device, pages "
+            "viewed) for analytics and security.</p>"
+            "<h2>2. How We Use Information</h2>"
+            "<p>Your information is used to respond to enquiries, deliver services, send "
+            "transactional emails, issue certificates, and improve our offerings. We never sell "
+            "your personal data.</p>"
+            "<h2>3. Cookies</h2>"
+            "<p>We use first-party cookies for session management and analytics. You may disable "
+            "cookies via your browser settings, but some features may not work as expected.</p>"
+            "<h2>4. Third-Party Services</h2>"
+            "<p>We rely on trusted processors such as Razorpay (payments), Google (calendar / "
+            "authentication), and SMTP providers (email). They process data only as needed.</p>"
+            "<h2>5. Data Retention</h2>"
+            "<p>We retain personal data only as long as necessary for the purposes for which it "
+            "was collected, or as required by law.</p>"
+            "<h2>6. Your Rights</h2>"
+            "<p>You may request access, correction, or deletion of your personal data by writing "
+            "to <a href=\"mailto:chandru@chandwebtechnology.com\">chandru@chandwebtechnology.com</a>.</p>"
+            "<h2>7. Updates</h2>"
+            "<p>This policy may be updated from time to time. The latest version is always "
+            "available on this page.</p>"
+        ),
+    },
+}
+
+
+def _sanitize_legal_html(html: str) -> str:
+    """Sanitize admin-submitted HTML for legal pages."""
+    allowed_tags = [
+        "p", "br", "strong", "em", "u", "s", "ul", "ol", "li", "a",
+        "h1", "h2", "h3", "h4", "blockquote", "code", "pre", "hr",
+        "table", "thead", "tbody", "tr", "th", "td", "span", "div",
+    ]
+    allowed_attrs = {
+        "a": ["href", "title", "target", "rel"],
+        "span": ["style"],
+        "div": ["style"],
+        "*": ["class"],
+    }
+    return bleach.clean(
+        html or "",
+        tags=allowed_tags,
+        attributes=allowed_attrs,
+        protocols=["http", "https", "mailto", "tel"],
+        strip=True,
+    )
+
+
+async def _get_legal_doc(slug: str) -> dict:
+    doc = await db.legal_pages.find_one({"slug": slug}, {"_id": 0})
+    if not doc:
+        default = DEFAULT_LEGAL[slug]
+        return {
+            "slug": slug,
+            "title": default["title"],
+            "content": default["content"],
+            "updated_at": None,
+        }
+    return {
+        "slug": slug,
+        "title": doc.get("title") or DEFAULT_LEGAL[slug]["title"],
+        "content": doc.get("content") or DEFAULT_LEGAL[slug]["content"],
+        "updated_at": doc.get("updated_at"),
+    }
+
+
+@api.get("/legal/{slug}")
+async def public_get_legal(slug: str):
+    if slug not in LEGAL_SLUGS:
+        raise HTTPException(status_code=404, detail="Not found")
+    return await _get_legal_doc(slug)
+
+
+@api.get("/admin/legal/{slug}")
+async def admin_get_legal(slug: str, _: dict = Depends(require_admin)):
+    if slug not in LEGAL_SLUGS:
+        raise HTTPException(status_code=404, detail="Not found")
+    return await _get_legal_doc(slug)
+
+
+@api.put("/admin/legal/{slug}")
+async def admin_update_legal(slug: str, payload: LegalPageIn, _: dict = Depends(require_admin)):
+    if slug not in LEGAL_SLUGS:
+        raise HTTPException(status_code=404, detail="Not found")
+    sanitized = _sanitize_legal_html(payload.content)
+    now_iso = now_utc().isoformat()
+    await db.legal_pages.update_one(
+        {"slug": slug},
+        {
+            "$set": {
+                "title": payload.title.strip(),
+                "content": sanitized,
+                "updated_at": now_iso,
+            },
+            "$setOnInsert": {"slug": slug, "created_at": now_iso},
+        },
+        upsert=True,
+    )
+    return await _get_legal_doc(slug)
+
+
 def _strip_private_cert_fields(cert: dict) -> dict:
     """When a cert is locked (unpaid), expose only the bare minimum needed for
     the payment landing page — no private student details."""
@@ -2597,6 +2742,21 @@ async def seed_demo_content():
         })
 
 
+async def seed_legal_pages():
+    """Insert default Terms & Privacy if they don't exist (admin can edit later)."""
+    for slug, default in DEFAULT_LEGAL.items():
+        existing = await db.legal_pages.find_one({"slug": slug})
+        if not existing:
+            now_iso = now_utc().isoformat()
+            await db.legal_pages.insert_one({
+                "slug": slug,
+                "title": default["title"],
+                "content": default["content"],
+                "created_at": now_iso,
+                "updated_at": now_iso,
+            })
+
+
 @app.on_event("startup")
 async def on_start():
     await db.users.create_index("email", unique=True)
@@ -2606,8 +2766,10 @@ async def on_start():
     await db.certificates.create_index("certificate_id", unique=True)
     await db.blog_posts.create_index("slug", unique=True)
     await db.visitors.create_index("created_at")
+    await db.legal_pages.create_index("slug", unique=True)
     await seed_admin()
     await seed_demo_content()
+    await seed_legal_pages()
 
 
 # Mount router & middleware

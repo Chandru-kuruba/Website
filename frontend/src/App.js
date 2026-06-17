@@ -19,6 +19,7 @@ import VerifyCertificate from "@/pages/public/VerifyCertificate";
 import Blog from "@/pages/public/Blog";
 import BlogPost from "@/pages/public/BlogPost";
 import About from "@/pages/public/About";
+import LegalPage from "@/pages/public/LegalPage";
 import NotFound from "@/pages/NotFound";
 
 import AdminLogin from "@/pages/admin/Login";
@@ -38,6 +39,7 @@ import AdminVisitors from "@/pages/admin/AdminVisitors";
 import AdminIntegrations from "@/pages/admin/AdminIntegrations";
 import AdminWhatsAppGroups from "@/pages/admin/AdminWhatsAppGroups";
 import AdminSecurity from "@/pages/admin/AdminSecurity";
+import AdminLegal from "@/pages/admin/AdminLegal";
 
 import { ADMIN_BASE } from "@/lib/adminPath";
 
@@ -60,6 +62,8 @@ function App() {
             <Route path="/verify-certificate" element={<VerifyCertificate />} />
             <Route path="/blog" element={<Blog />} />
             <Route path="/blog/:slug" element={<BlogPost />} />
+            <Route path="/terms" element={<LegalPage slug="terms" />} />
+            <Route path="/privacy" element={<LegalPage slug="privacy" />} />
           </Route>
 
           {/* Obscure admin tree — protected, NoIndex, returns 404 for unauthorized */}
@@ -88,6 +92,7 @@ function App() {
             <Route path="visitors" element={<AdminVisitors />} />
             <Route path="integrations" element={<AdminIntegrations />} />
             <Route path="security" element={<AdminSecurity />} />
+            <Route path="legal" element={<AdminLegal />} />
           </Route>
 
           {/* Catch-all: real 404 for anything else */}
