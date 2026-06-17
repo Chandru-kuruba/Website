@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Save, FileText, Shield, Cookie, Eye } from "lucide-react";
+import { Save, FileText, Shield, Cookie, RefreshCw, GraduationCap, Eye } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import RichEditor from "../../components/RichEditor";
 
@@ -9,15 +9,18 @@ const TABS = [
   { slug: "terms", label: "Terms & Conditions", icon: FileText },
   { slug: "privacy", label: "Privacy Policy", icon: Shield },
   { slug: "cookies", label: "Cookie Policy", icon: Cookie },
+  { slug: "refund", label: "Refund Policy", icon: RefreshCw },
+  { slug: "internship", label: "Internship Policy", icon: GraduationCap },
 ];
 
 export default function AdminLegal() {
   const [active, setActive] = useState("terms");
-  const [docs, setDocs] = useState({ terms: null, privacy: null, cookies: null });
+  const [docs, setDocs] = useState({ terms: null, privacy: null, cookies: null, refund: null, internship: null });
   const [saving, setSaving] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
 
   const current = docs[active];
+  const publicPath = active === "internship" ? "/internship-policy" : `/${active}`;
 
   const load = (slug) =>
     api
@@ -28,9 +31,7 @@ export default function AdminLegal() {
       );
 
   useEffect(() => {
-    load("terms");
-    load("privacy");
-    load("cookies");
+    TABS.forEach((t) => load(t.slug));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -73,7 +74,7 @@ export default function AdminLegal() {
         />
         <div className="mb-8 flex items-center gap-2">
           <a
-            href={`/${active}`}
+            href={publicPath}
             target="_blank"
             rel="noreferrer"
             data-testid="legal-view-public"

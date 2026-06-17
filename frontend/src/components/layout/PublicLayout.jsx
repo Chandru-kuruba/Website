@@ -163,12 +163,16 @@ export default function PublicLayout() {
         <div className="border-t border-white/10">
           <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-6 flex flex-col md:flex-row items-center justify-between gap-3">
             <span className="text-xs text-white/40 font-mono-tag">© {new Date().getFullYear()} {COMPANY.legal} · All rights reserved.</span>
-            <div className="flex items-center gap-4 text-xs font-mono-tag" data-testid="footer-legal-links">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono-tag" data-testid="footer-legal-links">
               <Link to="/terms" data-testid="footer-terms" className="text-white/40 hover:text-white">Terms</Link>
               <span className="text-white/20">·</span>
               <Link to="/privacy" data-testid="footer-privacy" className="text-white/40 hover:text-white">Privacy</Link>
               <span className="text-white/20">·</span>
               <Link to="/cookies" data-testid="footer-cookies" className="text-white/40 hover:text-white">Cookies</Link>
+              <span className="text-white/20">·</span>
+              <Link to="/refund" data-testid="footer-refund" className="text-white/40 hover:text-white">Refund</Link>
+              <span className="text-white/20">·</span>
+              <Link to="/internship-policy" data-testid="footer-internship-policy" className="text-white/40 hover:text-white">Internship Policy</Link>
             </div>
             <span className="text-xs text-white/40 font-mono-tag">Built by humans, for humans · Bengaluru → USA</span>
           </div>

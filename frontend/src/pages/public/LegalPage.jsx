@@ -40,6 +40,8 @@ export default function LegalPage({ slug }) {
   }
 
   const updated = doc.updated_at ? new Date(doc.updated_at) : null;
+  // Map slug → public URL (most slugs match URL exactly; internship is an exception)
+  const publicPath = slug === "internship" ? "/internship-policy" : `/${slug}`;
 
   return (
     <article
@@ -49,10 +51,10 @@ export default function LegalPage({ slug }) {
       <SEO
         title={doc.title}
         description={`${doc.title} for Chand Web Technology Private Limited.`}
-        path={`/${slug}`}
+        path={publicPath}
         jsonLd={breadcrumbLd([
           { name: "Home", url: "/" },
-          { name: doc.title, url: `/${slug}` },
+          { name: doc.title, url: publicPath },
         ])}
       />
       <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#E53935] mb-3">

@@ -65,6 +65,8 @@ function App() {
             <Route path="/terms" element={<LegalPage slug="terms" />} />
             <Route path="/privacy" element={<LegalPage slug="privacy" />} />
             <Route path="/cookies" element={<LegalPage slug="cookies" />} />
+            <Route path="/refund" element={<LegalPage slug="refund" />} />
+            <Route path="/internship-policy" element={<LegalPage slug="internship" />} />
           </Route>
 
           {/* Obscure admin tree — protected, NoIndex, returns 404 for unauthorized */}
