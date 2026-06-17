@@ -1,59 +1,47 @@
 # Chand Web Technology — Marketing & Ops Platform
 
-## Original Problem Statement
-Clone and run repo `Chandru-kuruba/Website` (third-push branch). Then add:
-1. Open/Close toggle for the Internship application page (with dates), admin-controlled
-2. Public Tasks pages by duration (1/2/4/5 weeks, Ongoing). Admin uploads PDF tasks per domain.
-   Interns enter their Offer Letter ID → see ONLY tasks for their domain in OPEN tracks.
-
 ## Tech Stack
 FastAPI + Motor (Mongo) + React (CRA/craco) + Tailwind + shadcn/ui.
 
-## What's Implemented
+## What's Implemented (latest)
 
-### Session 1 (2026-06-17) — Bootstrap
-- Cloned repo into `/app`, configured `.env` (Mongo, JWT, Admin, SMTP, Razorpay, Google OAuth)
-- Restored `/app/frontend/.env` with REACT_APP_BACKEND_URL
-- Backend + frontend running via supervisor, admin seeded
+### Session 3 (2026-06-17) — Domain × Week Task Model (refactor)
+Replaced the prior "tracks" concept with a cleaner **domain-centric** model:
 
-### Session 2 (2026-06-17) — Open/Close + Task Tracks
-**Backend (`/app/backend/app/routers/tasks.py`)** — new router with:
-- `GET /api/internships/settings` (public) — returns `is_open`, `open_date`, `close_date`, `closed_message`
-- `GET/PUT /api/admin/internships/settings` — admin toggle + dates + custom closed message
-- `POST /api/internships/apply` — now blocked with 403 + custom message when `is_open=false`
-- `GET /api/tasks/tracks` (public) — only OPEN tracks visible
-- `GET/POST/PUT/DELETE /api/admin/task-tracks` — admin track CRUD + open/close toggle
-- `GET/POST/DELETE /api/admin/tasks` — admin upload PDF (multipart, max 15MB, validates `%PDF` header), list, delete
-- `GET /api/admin/tasks/{id}/pdf` — admin preview download
-- `POST /api/tasks/access` — public gated endpoint: verifies offer letter ID, returns ONLY tasks matching intern's domain, blocks if track closed
-- `GET /api/tasks/file/{task_id}?offer_letter_id=…` — gated PDF download (validates offer letter + domain + track open)
+**Data model**
+- `internship_settings` (singleton) — applications open/close + dates + closed_message
+- `domain_configs` — { domain, duration_weeks, is_open, open_date, close_date, description }
+- `tasks` — { id, domain, week_number (1..N), title, description, filename, pdf_b64, size_bytes, created_at }
+- Uploading a task auto-replaces any existing task at the same `domain+week_number`
+
+**Backend** (`/app/backend/app/routers/tasks.py`)
+- Public: `GET /api/internships/settings`, `POST /api/tasks/unlock` (offer letter ID only — returns intern + config + tasks), `GET /api/tasks/file/{id}?offer_letter_id=…` (gated)
+- Admin: `GET/PUT/DELETE /api/admin/domain-configs[/{domain}]`, `GET/POST/DELETE /api/admin/tasks[/{id}]`, `GET /api/admin/tasks/{id}/pdf`, `GET/PUT /api/admin/internships/settings`
+- Internship apply (`POST /api/internships/apply`) blocked with 403 when applications closed
 
 **Frontend**
-- `/internships` (public) — status banner shows OPEN/CLOSED + dates; "Apply" buttons disabled with lock icon when closed
-- `/tasks` (public) — new intern portal: pick track → enter Offer Letter ID → see only your-domain tasks
-- Admin → `Application Window` page (`/{admin}/internship-settings`) with big OPEN/CLOSE toggle
-- Admin → `Tasks & Tracks` page (`/{admin}/tasks`) — left rail of tracks (with per-track Open/Close button), right pane of task PDFs per track, drag-list of upload form
-- Sidebar shows "Application Window" and "Tasks & Tracks" entries
-- Footer shows "Intern Tasks" public link
+- Public `/tasks` — single input "Enter Offer Letter ID" → unlock → renders intern strip + W01…WN grid (filled = View/Download, empty = "Coming soon")
+- Admin `/{admin}/tasks` — Left: domain rail with Open/Close + per-domain task count; Right: W01..WN grid with per-week Upload/Replace/Delete; "Configure Domain" form with duration presets (4w/6w/8w/10w/12w)
+- Admin `/{admin}/internship-settings` — Big OPEN/CLOSE toggle + dates + closed-message
+- Public `/internships` — green/red status banner; Apply buttons lock when closed
+- Sidebar entries: *Application Window*, *Tasks & Tracks*
 
-**Verified end-to-end** with curl:
-- Settings persist; closing applications returns 403 with custom message on POST /internships/apply
-- Creating offer letter for Frontend Development domain
-- Uploading 2 PDFs (Frontend + Backend) to a "1 Week" track
-- Intern Ravi K (Frontend Development offer) → /tasks/access returns ONLY the Frontend task
-- Invalid offer letter ID → 404
-- Closing a track → public /tasks/tracks returns []; access returns 403
+**Verified end-to-end**
+- Configure Frontend Development = 4 weeks, OPEN → uploaded W1 + W2
+- Configure Backend Development = 6 weeks, OPEN → uploaded W1
+- Intern with Frontend offer letter unlocks → sees ONLY 2/4 Frontend tasks (Backend hidden)
+- Closed domain → 403 on unlock
+- Invalid offer letter → 404
+- Replace flow: re-uploading same domain+week swaps the PDF cleanly
 
-## Seed Data on Startup
-- Super admin user (admin@chandwebtech.com)
-- Demo content, legal pages
+## Earlier Sessions
+- Session 1: Cloned repo, configured env (Mongo/JWT/Razorpay/Google OAuth/SMTP), services running.
+- Session 2: First implementation of open/close + tracks (now replaced by domain-centric model in Session 3).
 
 ## Test Credentials
 See `/app/memory/test_credentials.md`
 
-## Future / Backlog
-- Email intern when a task is uploaded for their domain
+## Backlog
+- Email intern when a new week task is uploaded for their domain (existing SMTP wired)
 - Razorpay webhook signature (empty in env)
-- Track total tasks completed per intern
-- Bulk-issue offer letters from internship applications
 - Production deployment to `chandwebtechnology.com`

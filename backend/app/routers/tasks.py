@@ -1,8 +1,16 @@
-"""Internship open/close settings + Task tracks (1w/2w/4w/5w/ongoing) with
-domain-scoped PDF tasks gated by offer letter ID."""
+"""Internship open/close settings + domain-based week-wise task assignments.
+
+Model:
+- `internship_settings` (singleton): controls if internship APPLICATIONS are open.
+- `domain_configs`: per-domain { duration_weeks, is_open, dates }.
+- `tasks`: per-domain per-week PDF (domain + week_number unique).
+
+Public flow:
+- Intern enters Offer Letter ID → system finds offer letter → intern's domain →
+  returns domain config + all tasks for that domain ordered by week, ONLY if domain.is_open.
+"""
 import base64
-from datetime import datetime
-from typing import List, Optional
+from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response as FastAPIResponse
@@ -21,14 +29,13 @@ router = APIRouter(prefix="/api")
 
 class InternshipSettingsIn(BaseModel):
     is_open: bool = True
-    open_date: Optional[str] = None          # ISO date "YYYY-MM-DD"
-    close_date: Optional[str] = None         # ISO date "YYYY-MM-DD"
+    open_date: Optional[str] = None          # "YYYY-MM-DD"
+    close_date: Optional[str] = None
     closed_message: Optional[str] = None
 
 
-class TaskTrackIn(BaseModel):
-    name: str = Field(min_length=1, max_length=80)        # e.g. "1 Week"
-    duration_label: Optional[str] = None                  # e.g. "1 Week", "Ongoing"
+class DomainConfigIn(BaseModel):
+    duration_weeks: int = Field(ge=1, le=52)
     is_open: bool = False
     open_date: Optional[str] = None
     close_date: Optional[str] = None
@@ -36,7 +43,7 @@ class TaskTrackIn(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Internship Settings
+# Internship application open/close window
 # ---------------------------------------------------------------------------
 
 DEFAULT_SETTINGS = {
@@ -56,7 +63,6 @@ async def _get_settings() -> dict:
 
 @router.get("/internships/settings")
 async def public_internship_settings():
-    """Public — used by the Internships page to show open/close + dates."""
     return await _get_settings()
 
 
@@ -78,99 +84,82 @@ async def admin_update_internship_settings(
 
 
 # ---------------------------------------------------------------------------
-# Task Tracks (1 week / 2 week / 4 week / 5 week / ongoing)
+# Domain configs (per-domain duration + open/close)
 # ---------------------------------------------------------------------------
 
-def _strip_track(t: dict) -> dict:
-    t.pop("_id", None)
-    return t
+def _strip(doc: dict) -> dict:
+    doc.pop("_id", None)
+    return doc
 
 
-@router.get("/tasks/tracks")
-async def public_list_tracks():
-    """Only OPEN tracks are visible to public. We don't reveal tasks here."""
-    rows = await db.task_tracks.find({"is_open": True}, {"_id": 0}).sort("order", 1).to_list(100)
+@router.get("/admin/domain-configs")
+async def admin_list_domain_configs(_: dict = Depends(require_admin)):
+    rows = await db.domain_configs.find({}, {"_id": 0}).sort("domain", 1).to_list(500)
     return rows
 
 
-@router.get("/admin/task-tracks")
-async def admin_list_tracks(_: dict = Depends(require_admin)):
-    rows = await db.task_tracks.find({}, {"_id": 0}).sort("order", 1).to_list(100)
-    return rows
+@router.get("/admin/domain-configs/{domain}")
+async def admin_get_domain_config(domain: str, _: dict = Depends(require_admin)):
+    row = await db.domain_configs.find_one({"domain": domain}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Domain config not set")
+    return row
 
 
-@router.post("/admin/task-tracks")
-async def admin_create_track(payload: TaskTrackIn, _: dict = Depends(require_admin)):
-    order_doc = await db.task_tracks.find_one({}, sort=[("order", -1)])
-    next_order = (order_doc.get("order", 0) + 1) if order_doc else 1
-    doc = payload.model_dump()
-    doc["id"] = new_id()
-    doc["order"] = next_order
-    doc["created_at"] = now_utc().isoformat()
-    await db.task_tracks.insert_one(doc)
-    return _strip_track(doc)
-
-
-@router.put("/admin/task-tracks/{track_id}")
-async def admin_update_track(
-    track_id: str, payload: TaskTrackIn, _: dict = Depends(require_admin)
+@router.put("/admin/domain-configs/{domain}")
+async def admin_upsert_domain_config(
+    domain: str, payload: DomainConfigIn, _: dict = Depends(require_admin)
 ):
     data = payload.model_dump()
+    data["domain"] = domain
     data["updated_at"] = now_utc().isoformat()
-    res = await db.task_tracks.update_one({"id": track_id}, {"$set": data})
-    if res.matched_count == 0:
-        raise HTTPException(404, "Track not found")
-    return {"ok": True}
+    await db.domain_configs.update_one(
+        {"domain": domain},
+        {"$set": data, "$setOnInsert": {"id": new_id(), "created_at": data["updated_at"]}},
+        upsert=True,
+    )
+    return {"ok": True, **data}
 
 
-@router.delete("/admin/task-tracks/{track_id}")
-async def admin_delete_track(track_id: str, _: dict = Depends(require_admin)):
-    await db.task_tracks.delete_one({"id": track_id})
-    await db.tasks.delete_many({"track_id": track_id})
+@router.delete("/admin/domain-configs/{domain}")
+async def admin_delete_domain_config(domain: str, _: dict = Depends(require_admin)):
+    await db.domain_configs.delete_one({"domain": domain})
+    # NB: tasks for the domain are NOT auto-deleted to avoid accidental data loss.
     return {"ok": True}
 
 
 # ---------------------------------------------------------------------------
-# Tasks (PDF uploads — per domain, per track)
+# Tasks (domain + week_number)
 # ---------------------------------------------------------------------------
 
 MAX_PDF_BYTES = 15 * 1024 * 1024  # 15 MB
 
 
-def _strip_task(t: dict, *, include_pdf: bool = False) -> dict:
-    t.pop("_id", None)
-    if not include_pdf:
-        t.pop("pdf_b64", None)
-    return t
-
-
 @router.get("/admin/tasks")
 async def admin_list_tasks(
-    track_id: Optional[str] = None,
     domain: Optional[str] = None,
     _: dict = Depends(require_admin),
 ):
     q: dict = {}
-    if track_id:
-        q["track_id"] = track_id
     if domain:
         q["domain"] = domain
-    rows = await db.tasks.find(q, {"_id": 0, "pdf_b64": 0}).sort("created_at", -1).to_list(2000)
+    rows = (
+        await db.tasks.find(q, {"_id": 0, "pdf_b64": 0})
+        .sort([("domain", 1), ("week_number", 1)])
+        .to_list(5000)
+    )
     return rows
 
 
 @router.post("/admin/tasks")
 async def admin_upload_task(
-    track_id: str = Form(...),
     domain: str = Form(...),
+    week_number: int = Form(..., ge=1, le=52),
     title: str = Form(...),
     description: Optional[str] = Form(None),
     pdf: UploadFile = File(...),
     _: dict = Depends(require_admin),
 ):
-    track = await db.task_tracks.find_one({"id": track_id})
-    if not track:
-        raise HTTPException(404, "Track not found")
     if pdf.content_type not in ("application/pdf", "application/octet-stream"):
         raise HTTPException(400, "Only PDF files are allowed")
     content = await pdf.read()
@@ -181,17 +170,20 @@ async def admin_upload_task(
 
     doc = {
         "id": new_id(),
-        "track_id": track_id,
         "domain": domain.strip(),
+        "week_number": int(week_number),
         "title": title.strip(),
         "description": (description or "").strip(),
-        "filename": pdf.filename or f"task-{new_id()[:8]}.pdf",
+        "filename": pdf.filename or f"week-{week_number}-task.pdf",
         "size_bytes": len(content),
         "pdf_b64": base64.b64encode(content).decode("ascii"),
         "created_at": now_utc().isoformat(),
     }
+    # Replace any existing task at the same domain+week (one task per week)
+    await db.tasks.delete_many({"domain": doc["domain"], "week_number": doc["week_number"]})
     await db.tasks.insert_one(doc)
-    return _strip_task(doc)
+    doc.pop("pdf_b64", None)
+    return _strip(doc)
 
 
 @router.delete("/admin/tasks/{task_id}")
@@ -214,43 +206,44 @@ async def admin_download_task_pdf(task_id: str, _: dict = Depends(require_admin)
 
 
 # ---------------------------------------------------------------------------
-# PUBLIC — intern-gated access (offer letter ID required)
+# PUBLIC — single-step unlock by offer letter ID
 # ---------------------------------------------------------------------------
 
-class TaskAccessIn(BaseModel):
+class UnlockIn(BaseModel):
     offer_letter_id: str = Field(min_length=4, max_length=80)
-    track_id: str
 
 
 async def _verify_intern(offer_letter_id: str) -> dict:
-    """Returns the offer letter doc if valid + currently active, else raises."""
     offer = await db.offer_letters.find_one({"offer_id": offer_letter_id.strip()})
     if not offer:
-        raise HTTPException(404, "Invalid offer letter ID. Please contact your mentor.")
+        raise HTTPException(404, "Invalid offer letter ID. Please check & try again.")
     return offer
 
 
-@router.post("/tasks/access")
-async def public_task_access(payload: TaskAccessIn):
-    """Intern enters offer-letter ID + selects a track →
-    returns the tasks ONLY for that intern's domain in that track (if track is open)."""
-    track = await db.task_tracks.find_one({"id": payload.track_id}, {"_id": 0})
-    if not track:
-        raise HTTPException(404, "Track not found.")
-    if not track.get("is_open"):
-        raise HTTPException(403, "This task track is currently closed.")
-
+@router.post("/tasks/unlock")
+async def public_unlock_tasks(payload: UnlockIn):
+    """Single-step: enter offer letter ID → returns intern info, their domain's
+    config + all week-wise tasks for that domain (only if domain is OPEN)."""
     offer = await _verify_intern(payload.offer_letter_id)
     intern_domain = (offer.get("domain") or "").strip()
     if not intern_domain:
         raise HTTPException(400, "Your offer letter is missing a domain. Contact admin.")
 
+    config = await db.domain_configs.find_one({"domain": intern_domain}, {"_id": 0})
+    if not config:
+        raise HTTPException(
+            403,
+            f"Tasks for '{intern_domain}' are not yet published. Please check back later.",
+        )
+    if not config.get("is_open"):
+        raise HTTPException(403, f"Tasks for '{intern_domain}' are currently closed.")
+
     tasks = (
         await db.tasks.find(
-            {"track_id": payload.track_id, "domain": intern_domain},
+            {"domain": intern_domain},
             {"_id": 0, "pdf_b64": 0},
         )
-        .sort("created_at", 1)
+        .sort("week_number", 1)
         .to_list(500)
     )
 
@@ -259,21 +252,22 @@ async def public_task_access(payload: TaskAccessIn):
             "name": offer.get("student_name"),
             "domain": intern_domain,
             "offer_id": offer.get("offer_id"),
+            "start_date": offer.get("start_date"),
+            "end_date": offer.get("end_date"),
         },
-        "track": track,
+        "config": config,
         "tasks": tasks,
     }
 
 
 @router.get("/tasks/file/{task_id}")
 async def public_task_download(task_id: str, offer_letter_id: str):
-    """Gated PDF download. Caller must present the offer letter ID, and the
-    intern's domain must match the task's domain, and the track must be open."""
+    """Gated PDF download. Validates offer letter + domain match + domain open."""
     task = await db.tasks.find_one({"id": task_id})
     if not task or not task.get("pdf_b64"):
         raise HTTPException(404, "Task not found")
-    track = await db.task_tracks.find_one({"id": task.get("track_id")})
-    if not track or not track.get("is_open"):
+    config = await db.domain_configs.find_one({"domain": task.get("domain")})
+    if not config or not config.get("is_open"):
         raise HTTPException(403, "This task is currently not available.")
     offer = await _verify_intern(offer_letter_id)
     if (offer.get("domain") or "").strip() != task.get("domain", "").strip():

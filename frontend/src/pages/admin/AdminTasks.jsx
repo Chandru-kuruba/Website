@@ -1,92 +1,71 @@
 import { useEffect, useRef, useState } from "react";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Plus, Trash2, Upload, FileText, Eye, Lock, Unlock, Save, X } from "lucide-react";
+import {
+  Plus, Trash2, Upload, FileText, Lock, Unlock, Save, X,
+  CheckCircle2, Search, AlertCircle,
+} from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import { INTERNSHIP_GROUPS } from "../../lib/constants";
 
 const ALL_DOMAINS = INTERNSHIP_GROUPS.flatMap((g) => g.domains);
 
-const DEFAULT_DURATIONS = ["1 Week", "2 Week", "4 Week", "5 Week", "Ongoing"];
+const DURATION_PRESETS = [4, 6, 8, 10, 12];
 
 export default function AdminTasks() {
-  const [tracks, setTracks] = useState([]);
-  const [tasks, setTasks] = useState([]);
-  const [activeTrack, setActiveTrack] = useState(null);
-  const [showTrackForm, setShowTrackForm] = useState(false);
-  const [editingTrack, setEditingTrack] = useState(null);
-  const [showUpload, setShowUpload] = useState(false);
+  const [configs, setConfigs] = useState([]);          // [{domain, duration_weeks, is_open, ...}]
+  const [tasksByDomain, setTasksByDomain] = useState({}); // domain → tasks[]
+  const [activeDomain, setActiveDomain] = useState(null);
+  const [search, setSearch] = useState("");
+  const [showAddDomain, setShowAddDomain] = useState(false);
 
-  const loadTracks = async () => {
+  const loadAll = async () => {
     try {
-      const { data } = await api.get("/admin/task-tracks");
-      setTracks(data);
-    } catch (e) {
-      toast.error(formatApiError(e.response?.data?.detail) || e.message);
-    }
-  };
-
-  const loadTasks = async (trackId) => {
-    if (!trackId) return setTasks([]);
-    try {
-      const { data } = await api.get(`/admin/tasks?track_id=${trackId}`);
-      setTasks(data);
+      const [{ data: cfgs }, { data: ts }] = await Promise.all([
+        api.get("/admin/domain-configs"),
+        api.get("/admin/tasks"),
+      ]);
+      setConfigs(cfgs);
+      const map = {};
+      for (const t of ts) (map[t.domain] = map[t.domain] || []).push(t);
+      setTasksByDomain(map);
     } catch (e) {
       toast.error(formatApiError(e.response?.data?.detail) || e.message);
     }
   };
 
   /* eslint-disable react-hooks/exhaustive-deps */
-  useEffect(() => { loadTracks(); }, []);
-  useEffect(() => { loadTasks(activeTrack?.id); }, [activeTrack?.id]);
+  useEffect(() => { loadAll(); }, []);
   /* eslint-enable react-hooks/exhaustive-deps */
 
-  // Keep activeTrack in sync with loaded tracks list (auto-pick first, refresh if updated)
-  useEffect(() => {
-    if (!tracks.length) { setActiveTrack(null); return; }
-    if (!activeTrack) { setActiveTrack(tracks[0]); return; }
-    const updated = tracks.find((t) => t.id === activeTrack.id);
-    if (updated && updated !== activeTrack) setActiveTrack(updated);
-  }, [tracks, activeTrack]);
+  const activeConfig = configs.find((c) => c.domain === activeDomain) || null;
+  const activeTasks = tasksByDomain[activeDomain] || [];
 
-  const toggleTrack = async (track) => {
+  const filteredConfigs = search
+    ? configs.filter((c) => c.domain.toLowerCase().includes(search.toLowerCase()))
+    : configs;
+
+  const toggleDomain = async (cfg) => {
     try {
-      await api.put(`/admin/task-tracks/${track.id}`, {
-        name: track.name,
-        duration_label: track.duration_label,
-        is_open: !track.is_open,
-        open_date: track.open_date,
-        close_date: track.close_date,
-        description: track.description,
+      await api.put(`/admin/domain-configs/${encodeURIComponent(cfg.domain)}`, {
+        duration_weeks: cfg.duration_weeks,
+        is_open: !cfg.is_open,
+        open_date: cfg.open_date,
+        close_date: cfg.close_date,
+        description: cfg.description,
       });
-      toast.success(track.is_open ? "Track CLOSED — hidden from public" : "Track OPENED — visible to interns");
-      loadTracks();
+      toast.success(cfg.is_open ? "Domain CLOSED" : "Domain OPENED");
+      loadAll();
     } catch (e) {
       toast.error(formatApiError(e.response?.data?.detail) || e.message);
     }
   };
 
-  const deleteTrack = async (track) => {
-    if (!window.confirm(`Delete "${track.name}" and ALL its tasks? This cannot be undone.`)) return;
-    try {
-      await api.delete(`/admin/task-tracks/${track.id}`);
-      toast.success("Track deleted");
-      if (activeTrack?.id === track.id) setActiveTrack(null);
-      loadTracks();
-    } catch (e) {
-      toast.error(formatApiError(e.response?.data?.detail) || e.message);
-    }
-  };
-
-  const deleteTask = async (task) => {
-    if (!window.confirm(`Delete task "${task.title}"?`)) return;
-    try {
-      await api.delete(`/admin/tasks/${task.id}`);
-      toast.success("Task deleted");
-      loadTasks(activeTrack?.id);
-    } catch (e) {
-      toast.error(formatApiError(e.response?.data?.detail) || e.message);
-    }
+  const removeDomain = async (cfg) => {
+    if (!window.confirm(`Remove configuration for "${cfg.domain}"? (Tasks will remain, just hidden.)`)) return;
+    await api.delete(`/admin/domain-configs/${encodeURIComponent(cfg.domain)}`);
+    if (activeDomain === cfg.domain) setActiveDomain(null);
+    loadAll();
   };
 
   return (
@@ -94,178 +73,117 @@ export default function AdminTasks() {
       <div className="flex items-end justify-between flex-wrap gap-3">
         <AdminHeader
           title="Internship Tasks"
-          tag="Tracks & PDF assignments"
-          subtitle="Create tracks (1 Week, 2 Week, etc.). Upload tasks per domain. Toggle Open to make tasks visible to interns on the public page."
+          tag="Domain × Week tasks"
+          subtitle="Set each domain's internship duration (e.g. 4 weeks, 6 weeks), then upload one PDF per week. Interns unlock by Offer Letter ID and see only their domain's tasks."
         />
-        <div className="mb-8 flex gap-2">
+        <div className="mb-8">
           <button
-            onClick={() => { setEditingTrack(null); setShowTrackForm(true); }}
-            data-testid="new-track-btn"
+            onClick={() => setShowAddDomain(true)}
+            data-testid="configure-domain-btn"
             className="inline-flex items-center gap-2 bg-[#002FA7] text-white px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200"
           >
-            <Plus className="w-4 h-4" /> New Track
+            <Plus className="w-4 h-4" /> Configure Domain
           </button>
         </div>
       </div>
 
-      {showTrackForm && (
-        <TrackForm
-          initial={editingTrack}
-          onClose={() => { setShowTrackForm(false); setEditingTrack(null); }}
-          onSaved={() => { setShowTrackForm(false); setEditingTrack(null); loadTracks(); }}
+      {showAddDomain && (
+        <DomainConfigForm
+          configs={configs}
+          onClose={() => setShowAddDomain(false)}
+          onSaved={(domain) => { setShowAddDomain(false); loadAll(); setActiveDomain(domain); }}
         />
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-6">
-        {/* Tracks list */}
-        <div className="bg-[#0A0A0A] border border-white/10">
-          <div className="p-4 border-b border-white/10 font-mono-tag text-xs uppercase tracking-widest text-white/60">
-            Tracks ({tracks.length})
+      <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6">
+        {/* LEFT: domains list */}
+        <div className="bg-[#0A0A0A] border border-white/10 self-start">
+          <div className="p-3 border-b border-white/10 flex items-center gap-2">
+            <Search className="w-4 h-4 text-white/40" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search domains…"
+              data-testid="domain-search-admin"
+              className="flex-1 bg-transparent text-sm focus:outline-none placeholder:text-white/30"
+            />
           </div>
-          {tracks.length === 0 && (
-            <div className="p-6 text-center text-white/40 text-sm" data-testid="no-tracks-admin">
-              No tracks yet. Create one above (e.g. &quot;1 Week&quot;, &quot;2 Week&quot;…).
-            </div>
-          )}
-          <div className="divide-y divide-white/5">
-            {tracks.map((t) => (
-              <div
-                key={t.id}
-                data-testid={`track-row-${t.id}`}
-                className={`p-4 cursor-pointer transition-colors duration-200 ${
-                  activeTrack?.id === t.id ? "bg-white/5" : "hover:bg-white/5"
-                }`}
-                onClick={() => setActiveTrack(t)}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex-1 min-w-0">
-                    <div className="font-display font-bold text-sm truncate">{t.name}</div>
-                    <div className="text-xs text-white/40 mt-0.5 font-mono-tag">
-                      {t.duration_label || "—"}
-                    </div>
-                  </div>
-                  <span
-                    className={`text-[10px] font-mono-tag uppercase tracking-widest px-1.5 py-0.5 ${
-                      t.is_open ? "bg-green-500/20 text-green-300" : "bg-red-500/20 text-red-300"
-                    }`}
-                  >
-                    {t.is_open ? "Open" : "Closed"}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 mt-3">
-                  <button
-                    onClick={(e) => { e.stopPropagation(); toggleTrack(t); }}
-                    data-testid={`toggle-track-${t.id}`}
-                    className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 text-xs font-medium transition-colors duration-200 ${
-                      t.is_open
-                        ? "bg-red-500/20 text-red-300 hover:bg-red-500/30"
-                        : "bg-green-500/20 text-green-300 hover:bg-green-500/30"
-                    }`}
-                  >
-                    {t.is_open ? (<><Lock className="w-3 h-3" /> Close</>) : (<><Unlock className="w-3 h-3" /> Open</>)}
-                  </button>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); setEditingTrack(t); setShowTrackForm(true); }}
-                    data-testid={`edit-track-${t.id}`}
-                    className="px-2 py-1.5 text-xs border border-white/10 text-white/70 hover:bg-white/5"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); deleteTrack(t); }}
-                    data-testid={`delete-track-${t.id}`}
-                    className="px-2 py-1.5 text-xs text-white/40 hover:text-[#E53935]"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              </div>
-            ))}
+          <div className="px-3 py-2 text-xs font-mono-tag text-white/40 border-b border-white/5">
+            Configured domains ({configs.length})
           </div>
-        </div>
-
-        {/* Tasks list */}
-        <div className="bg-[#0A0A0A] border border-white/10 min-h-[400px]">
-          {!activeTrack ? (
-            <div className="p-12 text-center text-white/40 font-mono-tag">
-              Select or create a track on the left to manage its tasks.
+          {filteredConfigs.length === 0 ? (
+            <div className="p-6 text-center text-white/40 text-sm" data-testid="no-configs">
+              No domains configured. Click&nbsp;
+              <span className="text-[#E53935]">Configure Domain</span> to start.
             </div>
           ) : (
-            <div>
-              <div className="p-5 border-b border-white/10 flex items-center justify-between flex-wrap gap-3">
-                <div>
-                  <div className="font-display text-2xl font-bold">{activeTrack.name}</div>
-                  <div className="text-xs text-white/40 mt-1 font-mono-tag">
-                    {tasks.length} task(s) · Domain-scoped · {activeTrack.is_open ? "Visible to interns" : "Hidden from public"}
+            <div className="divide-y divide-white/5 max-h-[700px] overflow-y-auto">
+              {filteredConfigs.map((c) => {
+                const count = (tasksByDomain[c.domain] || []).length;
+                const isActive = activeDomain === c.domain;
+                return (
+                  <div
+                    key={c.domain}
+                    data-testid={`config-row-${c.domain.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`}
+                    className={`p-4 cursor-pointer transition-colors duration-200 ${
+                      isActive ? "bg-white/5" : "hover:bg-white/5"
+                    }`}
+                    onClick={() => setActiveDomain(c.domain)}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-display font-bold text-sm truncate">{c.domain}</div>
+                        <div className="text-[10px] text-white/40 mt-0.5 font-mono-tag uppercase tracking-widest">
+                          {c.duration_weeks}-week · {count}/{c.duration_weeks} uploaded
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10px] font-mono-tag uppercase tracking-widest px-1.5 py-0.5 ${
+                          c.is_open ? "bg-green-500/20 text-green-300" : "bg-red-500/20 text-red-300"
+                        }`}
+                      >
+                        {c.is_open ? "Open" : "Closed"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 mt-3">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); toggleDomain(c); }}
+                        data-testid={`toggle-${c.domain.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`}
+                        className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 text-xs font-medium transition-colors duration-200 ${
+                          c.is_open
+                            ? "bg-red-500/20 text-red-300 hover:bg-red-500/30"
+                            : "bg-green-500/20 text-green-300 hover:bg-green-500/30"
+                        }`}
+                      >
+                        {c.is_open ? (<><Lock className="w-3 h-3" /> Close</>) : (<><Unlock className="w-3 h-3" /> Open</>)}
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); removeDomain(c); }}
+                        title="Remove config"
+                        className="px-2 py-1.5 text-xs text-white/40 hover:text-[#E53935]"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <button
-                  onClick={() => setShowUpload(true)}
-                  data-testid="upload-task-btn"
-                  className="inline-flex items-center gap-2 bg-[#002FA7] text-white px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200"
-                >
-                  <Upload className="w-4 h-4" /> Upload Task PDF
-                </button>
-              </div>
-
-              {showUpload && (
-                <UploadTaskForm
-                  trackId={activeTrack.id}
-                  onClose={() => setShowUpload(false)}
-                  onUploaded={() => { setShowUpload(false); loadTasks(activeTrack.id); }}
-                />
-              )}
-
-              {tasks.length === 0 ? (
-                <div className="p-12 text-center text-white/40 text-sm" data-testid="no-tasks-admin">
-                  No tasks uploaded yet for this track. Upload a PDF per domain so interns in that domain can access it.
-                </div>
-              ) : (
-                <table className="w-full text-sm" data-testid="tasks-table">
-                  <thead className="bg-white/5">
-                    <tr>
-                      <Th>Title</Th>
-                      <Th>Domain</Th>
-                      <Th>File</Th>
-                      <Th>Uploaded</Th>
-                      <Th></Th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {tasks.map((t) => (
-                      <tr key={t.id} className="border-t border-white/10" data-testid={`task-row-${t.id}`}>
-                        <Td className="font-medium">{t.title}</Td>
-                        <Td className="text-[#E53935] font-mono-tag text-xs">{t.domain}</Td>
-                        <Td>
-                          <a
-                            href={`${API_BASE}/admin/tasks/${t.id}/pdf`}
-                            target="_blank"
-                            rel="noreferrer"
-                            data-testid={`view-task-pdf-${t.id}`}
-                            className="inline-flex items-center gap-1 text-xs text-[#002FA7] hover:text-white"
-                          >
-                            <FileText className="w-3 h-3" /> {t.filename}
-                          </a>
-                          <div className="text-[10px] text-white/40 mt-0.5">
-                            {(t.size_bytes / 1024).toFixed(1)} KB
-                          </div>
-                        </Td>
-                        <Td className="text-xs text-white/40 font-mono-tag">{(t.created_at || "").slice(0, 16).replace("T", " ")}</Td>
-                        <Td>
-                          <button
-                            onClick={() => deleteTask(t)}
-                            data-testid={`delete-task-${t.id}`}
-                            className="text-white/40 hover:text-[#E53935]"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </Td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+                );
+              })}
             </div>
+          )}
+        </div>
+
+        {/* RIGHT: weeks grid for active domain */}
+        <div className="bg-[#0A0A0A] border border-white/10 min-h-[400px]">
+          {!activeConfig ? (
+            <div className="p-12 text-center text-white/40 font-mono-tag">
+              Pick a domain on the left, or click <b className="text-white/70">Configure Domain</b> to add one.
+            </div>
+          ) : (
+            <DomainPanel
+              config={activeConfig}
+              tasks={activeTasks}
+              onChanged={loadAll}
+            />
           )}
         </div>
       </div>
@@ -273,37 +191,166 @@ export default function AdminTasks() {
   );
 }
 
-function TrackForm({ initial, onClose, onSaved }) {
-  const [form, setForm] = useState({
-    name: initial?.name || "",
-    duration_label: initial?.duration_label || initial?.name || "",
-    is_open: initial?.is_open ?? false,
-    open_date: initial?.open_date || "",
-    close_date: initial?.close_date || "",
-    description: initial?.description || "",
-  });
+function DomainPanel({ config, tasks, onChanged }) {
+  const [editing, setEditing] = useState(false);
+  const [uploadWeek, setUploadWeek] = useState(null);
+
+  const tasksByWeek = {};
+  for (const t of tasks) tasksByWeek[t.week_number] = t;
+  const weeks = Array.from({ length: config.duration_weeks }, (_, i) => ({
+    week: i + 1,
+    task: tasksByWeek[i + 1] || null,
+  }));
+
+  const deleteTask = async (task) => {
+    if (!window.confirm(`Delete Week ${task.week_number} task "${task.title}"?`)) return;
+    await api.delete(`/admin/tasks/${task.id}`);
+    toast.success("Task deleted");
+    onChanged();
+  };
+
+  return (
+    <div data-testid="domain-panel">
+      <div className="p-5 border-b border-white/10 flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <div className="font-display text-2xl font-bold">{config.domain}</div>
+          <div className="text-xs text-white/40 mt-1 font-mono-tag uppercase tracking-widest">
+            {config.duration_weeks}-week internship ·{" "}
+            <span className={config.is_open ? "text-green-300" : "text-red-300"}>
+              {config.is_open ? "OPEN — interns can see this" : "CLOSED — hidden from public"}
+            </span>
+          </div>
+          {config.description && (
+            <p className="text-sm text-white/60 mt-2 max-w-2xl">{config.description}</p>
+          )}
+        </div>
+        <button
+          onClick={() => setEditing(true)}
+          data-testid="edit-domain-config"
+          className="border border-white/10 px-3 py-1.5 text-xs hover:bg-white/5"
+        >
+          Edit duration & dates
+        </button>
+      </div>
+
+      {editing && (
+        <DomainConfigForm
+          configs={[]}
+          initial={config}
+          inline
+          onClose={() => setEditing(false)}
+          onSaved={() => { setEditing(false); onChanged(); }}
+        />
+      )}
+
+      <div className="p-5">
+        <div className="font-mono-tag text-xs uppercase tracking-widest text-white/40 mb-3">
+          / {config.duration_weeks} weeks · {tasks.length} uploaded
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {weeks.map(({ week, task }) => (
+            <div
+              key={week}
+              data-testid={`week-card-${week}`}
+              className={`border p-4 transition-colors duration-200 ${
+                task ? "border-green-500/30 bg-green-500/5" : "border-white/10 bg-white/[0.02]"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 flex-1 min-w-0">
+                  <div
+                    className={`w-10 h-10 flex items-center justify-center font-display font-bold text-sm ${
+                      task ? "bg-green-500 text-white" : "bg-white/10 text-white/60"
+                    }`}
+                  >
+                    W{String(week).padStart(2, "0")}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-display font-bold text-sm">Week {week}</div>
+                    {task ? (
+                      <>
+                        <div className="text-xs text-white/80 mt-1 truncate">{task.title}</div>
+                        <a
+                          href={`${API_BASE}/admin/tasks/${task.id}/pdf`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[10px] text-[#FFD43B] font-mono-tag mt-1 inline-flex items-center gap-1 hover:underline"
+                          data-testid={`view-week-pdf-${week}`}
+                        >
+                          <FileText className="w-3 h-3" /> {task.filename} ({(task.size_bytes / 1024).toFixed(0)} KB)
+                        </a>
+                      </>
+                    ) : (
+                      <div className="text-xs text-white/40 mt-1 font-mono-tag inline-flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" /> not uploaded
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {task ? <CheckCircle2 className="w-5 h-5 text-green-400 shrink-0" /> : null}
+              </div>
+
+              <div className="flex items-center gap-2 mt-3">
+                <button
+                  onClick={() => setUploadWeek(week)}
+                  data-testid={`upload-week-${week}`}
+                  className="flex-1 inline-flex items-center justify-center gap-1 bg-[#002FA7] text-white px-3 py-1.5 text-xs font-medium hover:bg-[#001F75] transition-colors duration-200"
+                >
+                  <Upload className="w-3 h-3" /> {task ? "Replace PDF" : "Upload PDF"}
+                </button>
+                {task && (
+                  <button
+                    onClick={() => deleteTask(task)}
+                    data-testid={`delete-week-${week}`}
+                    className="px-2 py-1.5 text-xs text-white/40 hover:text-[#E53935] border border-white/10"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {uploadWeek !== null && (
+        <UploadModal
+          domain={config.domain}
+          week={uploadWeek}
+          existing={tasksByWeek[uploadWeek]}
+          onClose={() => setUploadWeek(null)}
+          onUploaded={() => { setUploadWeek(null); onChanged(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function DomainConfigForm({ configs, initial, inline, onClose, onSaved }) {
+  const existingDomains = new Set(configs.map((c) => c.domain));
+  const availableDomains = ALL_DOMAINS.filter((d) => !existingDomains.has(d) || d === initial?.domain);
+
+  const [domain, setDomain] = useState(initial?.domain || availableDomains[0] || ALL_DOMAINS[0]);
+  const [durationWeeks, setDurationWeeks] = useState(initial?.duration_weeks || 4);
+  const [isOpen, setIsOpen] = useState(initial?.is_open ?? false);
+  const [openDate, setOpenDate] = useState(initial?.open_date || "");
+  const [closeDate, setCloseDate] = useState(initial?.close_date || "");
+  const [description, setDescription] = useState(initial?.description || "");
   const [busy, setBusy] = useState(false);
 
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const payload = {
-        name: form.name.trim(),
-        duration_label: form.duration_label.trim(),
-        is_open: !!form.is_open,
-        open_date: form.open_date || null,
-        close_date: form.close_date || null,
-        description: form.description || null,
-      };
-      if (initial) {
-        await api.put(`/admin/task-tracks/${initial.id}`, payload);
-        toast.success("Track updated");
-      } else {
-        await api.post("/admin/task-tracks", payload);
-        toast.success("Track created");
-      }
-      onSaved();
+      await api.put(`/admin/domain-configs/${encodeURIComponent(domain)}`, {
+        duration_weeks: parseInt(durationWeeks, 10),
+        is_open: !!isOpen,
+        open_date: openDate || null,
+        close_date: closeDate || null,
+        description: description || null,
+      });
+      toast.success(initial ? "Config updated" : `${domain} configured`);
+      onSaved(domain);
     } catch (e2) {
       toast.error(formatApiError(e2.response?.data?.detail) || e2.message);
     } finally {
@@ -314,44 +361,87 @@ function TrackForm({ initial, onClose, onSaved }) {
   return (
     <form
       onSubmit={submit}
-      data-testid="track-form"
-      className="bg-[#0A0A0A] border border-white/10 p-6 mb-8 grid grid-cols-1 md:grid-cols-2 gap-4 max-w-4xl"
+      data-testid="domain-config-form"
+      className={`bg-white/5 border ${inline ? "border-t border-white/10 border-x-0 border-b-0" : "border-white/10"} p-6 grid grid-cols-1 md:grid-cols-2 gap-4 ${inline ? "" : "mb-8 max-w-5xl"}`}
     >
       <div className="md:col-span-2 flex items-center justify-between">
         <div className="font-display text-xl font-bold">
-          {initial ? `Edit "${initial.name}"` : "New Track"}
+          {initial ? `Edit "${initial.domain}"` : "Configure a domain"}
         </div>
         <button type="button" onClick={onClose} className="text-white/40 hover:text-white">
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="md:col-span-2 flex flex-col">
-        <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">Track Name *</label>
-        <input
-          required
-          value={form.name}
-          onChange={(e) => setForm({ ...form, name: e.target.value, duration_label: form.duration_label || e.target.value })}
-          data-testid="track-name"
-          list="duration-suggestions"
-          placeholder="e.g. 1 Week, 2 Week, 4 Week, 5 Week, Ongoing"
-          className="bg-[#0A0A0A] border border-white/10 px-3 py-2.5 text-sm focus:outline-none focus:border-[#002FA7]"
-        />
-        <datalist id="duration-suggestions">
-          {DEFAULT_DURATIONS.map((d) => <option key={d} value={d} />)}
-        </datalist>
+      {!initial && (
+        <div className="flex flex-col">
+          <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">Domain *</label>
+          <select
+            value={domain}
+            onChange={(e) => setDomain(e.target.value)}
+            data-testid="config-domain-select"
+            className="bg-[#0A0A0A] border border-white/10 px-3 py-2.5 text-sm"
+          >
+            {INTERNSHIP_GROUPS.map((g) => (
+              <optgroup key={g.title} label={g.title}>
+                {g.domains
+                  .filter((d) => !existingDomains.has(d))
+                  .map((d) => <option key={d} value={d}>{d}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          <p className="text-[10px] text-white/40 mt-1 font-mono-tag">
+            Already configured domains are hidden. To edit one, click it on the left rail.
+          </p>
+        </div>
+      )}
+
+      <div className="flex flex-col">
+        <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">
+          Internship duration (weeks) *
+        </label>
+        <div className="flex items-center gap-2">
+          <input
+            type="number"
+            min={1}
+            max={52}
+            required
+            value={durationWeeks}
+            onChange={(e) => setDurationWeeks(e.target.value)}
+            data-testid="config-duration-weeks"
+            className="bg-[#0A0A0A] border border-white/10 px-3 py-2.5 text-sm focus:outline-none focus:border-[#002FA7] w-24"
+          />
+          <div className="flex gap-1">
+            {DURATION_PRESETS.map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setDurationWeeks(d)}
+                className={`text-xs px-2 py-1 font-mono-tag ${
+                  parseInt(durationWeeks, 10) === d
+                    ? "bg-[#002FA7] text-white"
+                    : "border border-white/10 text-white/60 hover:bg-white/5"
+                }`}
+              >
+                {d}w
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
-      <DateIn label="Open Date (display only)" value={form.open_date} onChange={(v) => setForm({ ...form, open_date: v })} testid="track-open-date" />
-      <DateIn label="Close Date (display only)" value={form.close_date} onChange={(v) => setForm({ ...form, close_date: v })} testid="track-close-date" />
+      <DateIn label="Open Date (display only)" value={openDate} onChange={setOpenDate} testid="config-open-date" />
+      <DateIn label="Close Date (display only)" value={closeDate} onChange={setCloseDate} testid="config-close-date" />
 
       <div className="md:col-span-2 flex flex-col">
-        <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">Description (optional)</label>
+        <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">
+          Description (optional)
+        </label>
         <textarea
           rows={2}
-          value={form.description}
-          onChange={(e) => setForm({ ...form, description: e.target.value })}
-          data-testid="track-description"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          data-testid="config-description"
           className="bg-[#0A0A0A] border border-white/10 px-3 py-2.5 text-sm focus:outline-none focus:border-[#002FA7]"
         />
       </div>
@@ -359,22 +449,22 @@ function TrackForm({ initial, onClose, onSaved }) {
       <label className="md:col-span-2 inline-flex items-center gap-2 text-sm text-white/70 cursor-pointer">
         <input
           type="checkbox"
-          checked={form.is_open}
-          onChange={(e) => setForm({ ...form, is_open: e.target.checked })}
-          data-testid="track-is-open"
+          checked={isOpen}
+          onChange={(e) => setIsOpen(e.target.checked)}
+          data-testid="config-is-open"
           className="w-4 h-4 accent-[#002FA7]"
         />
-        Open this track immediately (interns can see it on /tasks)
+        Open this domain immediately (interns of this domain will see their week-wise tasks)
       </label>
 
       <div className="md:col-span-2 flex gap-2">
         <button
           type="submit"
           disabled={busy}
-          data-testid="track-save-btn"
+          data-testid="config-save-btn"
           className="inline-flex items-center gap-2 bg-[#002FA7] text-white px-5 py-2.5 text-sm hover:bg-[#001F75] disabled:opacity-50 transition-colors duration-200"
         >
-          <Save className="w-4 h-4" /> {busy ? "Saving…" : "Save Track"}
+          <Save className="w-4 h-4" /> {busy ? "Saving…" : "Save Configuration"}
         </button>
         <button type="button" onClick={onClose} className="border border-white/10 px-5 py-2.5 text-sm">Cancel</button>
       </div>
@@ -382,27 +472,26 @@ function TrackForm({ initial, onClose, onSaved }) {
   );
 }
 
-function UploadTaskForm({ trackId, onClose, onUploaded }) {
-  const [domain, setDomain] = useState(ALL_DOMAINS[0]);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+function UploadModal({ domain, week, existing, onClose, onUploaded }) {
+  const [title, setTitle] = useState(existing?.title || `Week ${week} — `);
+  const [description, setDescription] = useState(existing?.description || "");
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef();
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!file) { toast.error("Choose a PDF file"); return; }
+    if (!file) { toast.error("Please choose a PDF file."); return; }
     setBusy(true);
     try {
       const fd = new FormData();
-      fd.append("track_id", trackId);
       fd.append("domain", domain);
+      fd.append("week_number", String(week));
       fd.append("title", title);
       if (description) fd.append("description", description);
       fd.append("pdf", file);
       await api.post("/admin/tasks", fd, { headers: { "Content-Type": "multipart/form-data" } });
-      toast.success("Task uploaded");
+      toast.success(`Week ${week} task uploaded for ${domain}`);
       onUploaded();
     } catch (e2) {
       toast.error(formatApiError(e2.response?.data?.detail) || e2.message);
@@ -412,79 +501,94 @@ function UploadTaskForm({ trackId, onClose, onUploaded }) {
   };
 
   return (
-    <form
-      onSubmit={submit}
-      data-testid="upload-task-form"
-      className="bg-white/5 border-b border-white/10 p-5 grid grid-cols-1 md:grid-cols-2 gap-4"
+    <div
+      className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-6"
+      onClick={onClose}
+      data-testid="upload-modal"
     >
-      <div className="flex flex-col">
-        <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">Domain *</label>
-        <select
-          value={domain}
-          onChange={(e) => setDomain(e.target.value)}
-          data-testid="upload-task-domain"
-          className="bg-[#0A0A0A] border border-white/10 px-3 py-2.5 text-sm"
-        >
-          {INTERNSHIP_GROUPS.map((g) => (
-            <optgroup key={g.title} label={g.title}>
-              {g.domains.map((d) => <option key={d} value={d}>{d}</option>)}
-            </optgroup>
-          ))}
-        </select>
-      </div>
-      <div className="flex flex-col">
-        <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">Task Title *</label>
-        <input
-          required
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          data-testid="upload-task-title"
-          placeholder="e.g. Week 1 — Landing Page Build"
-          className="bg-[#0A0A0A] border border-white/10 px-3 py-2.5 text-sm focus:outline-none focus:border-[#002FA7]"
-        />
-      </div>
-      <div className="md:col-span-2 flex flex-col">
-        <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">Description (optional)</label>
-        <input
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          data-testid="upload-task-description"
-          className="bg-[#0A0A0A] border border-white/10 px-3 py-2.5 text-sm focus:outline-none focus:border-[#002FA7]"
-        />
-      </div>
-      <div className="md:col-span-2 flex flex-col">
-        <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">Task PDF * (max 15 MB)</label>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/pdf"
-          onChange={(e) => setFile(e.target.files?.[0] || null)}
-          data-testid="upload-task-file"
-          className="text-sm text-white/70 file:bg-[#002FA7] file:text-white file:border-0 file:px-4 file:py-2 file:text-xs file:mr-3 file:cursor-pointer cursor-pointer"
-        />
-        {file && (
-          <div className="text-xs text-white/40 mt-1 font-mono-tag">
-            {file.name} · {(file.size / 1024).toFixed(1)} KB
+      <form
+        onSubmit={submit}
+        onClick={(e) => e.stopPropagation()}
+        className="bg-[#0A0A0A] border border-white/10 p-6 w-full max-w-2xl"
+      >
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <div className="font-display text-xl font-bold">
+              {existing ? "Replace" : "Upload"} Week {week} Task
+            </div>
+            <div className="text-xs text-white/40 mt-1 font-mono-tag">
+              Domain: <span className="text-[#FFD43B]">{domain}</span>
+            </div>
           </div>
-        )}
-      </div>
-      <div className="md:col-span-2 flex gap-2">
-        <button
-          type="submit"
-          disabled={busy}
-          data-testid="upload-task-submit"
-          className="inline-flex items-center gap-2 bg-[#002FA7] text-white px-5 py-2.5 text-sm hover:bg-[#001F75] disabled:opacity-50 transition-colors duration-200"
-        >
-          <Upload className="w-4 h-4" /> {busy ? "Uploading…" : "Upload Task"}
-        </button>
-        <button type="button" onClick={onClose} className="border border-white/10 px-5 py-2.5 text-sm">Cancel</button>
-      </div>
-    </form>
+          <button type="button" onClick={onClose} className="text-white/40 hover:text-white">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex flex-col">
+            <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">Title *</label>
+            <input
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              data-testid="upload-task-title"
+              placeholder={`Week ${week} — Build a landing page`}
+              className="bg-[#0A0A0A] border border-white/10 px-3 py-2.5 text-sm focus:outline-none focus:border-[#002FA7]"
+            />
+          </div>
+          <div className="flex flex-col">
+            <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">
+              Description (optional)
+            </label>
+            <input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              data-testid="upload-task-description"
+              className="bg-[#0A0A0A] border border-white/10 px-3 py-2.5 text-sm focus:outline-none focus:border-[#002FA7]"
+            />
+          </div>
+          <div className="flex flex-col">
+            <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 mb-1">
+              Task PDF * (max 15 MB)
+            </label>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/pdf"
+              onChange={(e) => setFile(e.target.files?.[0] || null)}
+              required
+              data-testid="upload-task-file"
+              className="text-sm text-white/70 file:bg-[#002FA7] file:text-white file:border-0 file:px-4 file:py-2 file:text-xs file:mr-3 file:cursor-pointer cursor-pointer"
+            />
+            {file && (
+              <div className="text-xs text-white/40 mt-1 font-mono-tag">
+                {file.name} · {(file.size / 1024).toFixed(1)} KB
+              </div>
+            )}
+            {existing && !file && (
+              <div className="text-xs text-yellow-300 mt-1">
+                Uploading a new PDF will replace the existing one for this week.
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex gap-2 mt-5">
+          <button
+            type="submit"
+            disabled={busy}
+            data-testid="upload-task-submit"
+            className="inline-flex items-center gap-2 bg-[#002FA7] text-white px-5 py-2.5 text-sm hover:bg-[#001F75] disabled:opacity-50 transition-colors duration-200"
+          >
+            <Upload className="w-4 h-4" /> {busy ? "Uploading…" : `Upload Week ${week}`}
+          </button>
+          <button type="button" onClick={onClose} className="border border-white/10 px-5 py-2.5 text-sm">Cancel</button>
+        </div>
+      </form>
+    </div>
   );
 }
-
-const Th = ({ children }) => <th className="text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3 whitespace-nowrap">{children}</th>;
-const Td = ({ children, className = "" }) => <td className={`px-4 py-3 ${className}`}>{children}</td>;
 
 function DateIn({ label, value, onChange, testid }) {
   return (
