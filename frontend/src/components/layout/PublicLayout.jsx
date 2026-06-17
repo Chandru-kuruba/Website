@@ -167,6 +167,8 @@ export default function PublicLayout() {
               <Link to="/terms" data-testid="footer-terms" className="text-white/40 hover:text-white">Terms</Link>
               <span className="text-white/20">·</span>
               <Link to="/privacy" data-testid="footer-privacy" className="text-white/40 hover:text-white">Privacy</Link>
+              <span className="text-white/20">·</span>
+              <Link to="/cookies" data-testid="footer-cookies" className="text-white/40 hover:text-white">Cookies</Link>
             </div>
             <span className="text-xs text-white/40 font-mono-tag">Built by humans, for humans · Bengaluru → USA</span>
           </div>

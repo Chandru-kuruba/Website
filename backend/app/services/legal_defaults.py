@@ -1,7 +1,7 @@
 """Default legal-page bodies and sanitisation used by routers + seed."""
 import bleach
 
-LEGAL_SLUGS = {"terms", "privacy"}
+LEGAL_SLUGS = {"terms", "privacy", "cookies"}
 
 DEFAULT_LEGAL = {
     "terms": {
@@ -57,6 +57,42 @@ DEFAULT_LEGAL = {
             "<h2>7. Updates</h2>"
             "<p>This policy may be updated from time to time. The latest version is always "
             "available on this page.</p>"
+        ),
+    },
+    "cookies": {
+        "title": "Cookie Policy",
+        "content": (
+            "<h2>1. What are cookies?</h2>"
+            "<p>Cookies are small text files placed on your device when you visit a website. "
+            "They help the site remember your preferences and recognise you on return visits.</p>"
+            "<h2>2. How we use cookies</h2>"
+            "<p>Chand Web Technology Private Limited uses cookies to keep you signed in to the "
+            "admin portal, remember your cookie-consent choice, and measure how visitors use the "
+            "site so we can improve it.</p>"
+            "<h2>3. Categories of cookies we set</h2>"
+            "<ul>"
+            "<li><strong>Strictly necessary</strong> — session and authentication cookies "
+            "(`access_token`, `refresh_token`). The site cannot function without these.</li>"
+            "<li><strong>Preference</strong> — your cookie-consent choice and any UI preferences "
+            "(language, theme).</li>"
+            "<li><strong>Analytics</strong> — anonymous page-view and visitor analytics so we "
+            "know what's working. No advertising profiles are built.</li>"
+            "</ul>"
+            "<h2>4. Third-party cookies</h2>"
+            "<p>Embedded payment (Razorpay) and Google services (Calendar, OAuth) may set their "
+            "own cookies when you use those features. They are governed by the respective "
+            "providers' privacy policies.</p>"
+            "<h2>5. Managing cookies</h2>"
+            "<p>You can accept or reject non-essential cookies via the consent banner shown on "
+            "your first visit. You can also block or delete cookies any time from your browser "
+            "settings — note that disabling strictly necessary cookies will sign you out and may "
+            "break key features.</p>"
+            "<h2>6. Updates</h2>"
+            "<p>We may update this Cookie Policy from time to time. The latest version is "
+            "always available on this page.</p>"
+            "<h2>7. Contact</h2>"
+            "<p>Questions about cookies? Email "
+            "<a href=\"mailto:chandru@chandwebtechnology.com\">chandru@chandwebtechnology.com</a>.</p>"
         ),
     },
 }

@@ -45,6 +45,14 @@ Clone https://github.com/Chandru-kuruba/Website (branch: `second-push`) and run 
 - New backend endpoints: `GET /api/sitemap-dynamic.xml` (blog + projects from DB) and `GET /api/seo/preview/{slug}` (OG preview JSON)
 - `REACT_APP_PUBLIC_SITE_URL` added to frontend `.env` so canonical URLs always point to the production domain
 
+## Feature Added (Jan 2026) — Cookie Policy (3rd legal slug)
+- Added `cookies` to `LEGAL_SLUGS` in `app/services/legal_defaults.py` with default 7-section body (what cookies are, how we use them, categories, third-party, managing, updates, contact)
+- Public route `/cookies` (`<LegalPage slug="cookies" />`) reuses the same component as /terms /privacy
+- Admin: new third tab "Cookie Policy" (Cookie icon) on `${ADMIN_BASE}/legal`
+- Footer of PublicLayout exposes the new Cookies link alongside Terms / Privacy
+- Backend, sitemap, sanitisation all work automatically thanks to the slug-based design — no other code paths needed changes
+- Verified: GET /api/legal/cookies returns 200, PUT sanitises `<script>`, unknown slug `/api/legal/foo` returns 404, default seed re-applies on missing rows
+
 ## Refactor (Jan 2026) — server.py split into modules
 - Old: single 2,892-line `backend/server.py`.
 - New tree:
