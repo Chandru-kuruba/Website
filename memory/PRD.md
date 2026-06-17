@@ -36,6 +36,27 @@ Clone https://github.com/Chandru-kuruba/Website (branch: `second-push`) and run 
   - Admin sidebar (`AdminLayout`) gets a new "Legal Pages" nav entry (Scale icon)
 - Verified end-to-end: edits via admin reflect on the public page; XSS attempts (script tag) are stripped server-side; anonymous PUT returns 401
 
+## Feature Added (Jan 2026) — SEO & Sitemap
+- Per-page `<title>`, meta description, canonical, Open Graph, Twitter cards on every public route via a new `<SEO>` component (React 19 native head hoisting — no library required)
+- JSON-LD structured data: `Organization` + `WebSite` on Home, `BlogPosting` on blog posts, `Service` on services, `BreadcrumbList` everywhere
+- Updated `public/index.html` default title + description + theme color
+- `public/sitemap.xml` includes all static routes (incl. `/terms`, `/privacy`)
+- `public/robots.txt` disallows admin tree and `/api/`, references BOTH the static sitemap and the dynamic one
+- New backend endpoints: `GET /api/sitemap-dynamic.xml` (blog + projects from DB) and `GET /api/seo/preview/{slug}` (OG preview JSON)
+- `REACT_APP_PUBLIC_SITE_URL` added to frontend `.env` so canonical URLs always point to the production domain
+
+## Refactor (Jan 2026) — server.py split into modules
+- Old: single 2,892-line `backend/server.py`.
+- New tree:
+  - `backend/server.py` (102 lines, just bootstrap + middleware + startup)
+  - `backend/app/config.py` — env-driven constants + Razorpay client
+  - `backend/app/db.py` — Mongo client + logger
+  - `backend/app/schemas.py` — every Pydantic model
+  - `backend/app/services/{helpers,security,email,pdf,google,seed,legal_defaults}.py`
+  - `backend/app/routers/{auth,leads,projects,appointments,oauth_whatsapp,internships,certificates,payments,blog,templates,people,analytics,legal,seo,health}.py`
+- **No endpoint paths or behaviour changed.** All 75 endpoints verified working post-refactor (smoke tested: public reads, admin reads with token, lead POST, testimonial create+delete, legal PUT with XSS sanitisation).
+- Fixed a latent bug introduced during the SEO insertion where `_strip_private_cert_fields` had lost its `def` line; it's now back as a proper function inside `routers/certificates.py`.
+
 ## Known Notes
 - `.env` contains LIVE Razorpay keys and real SMTP credentials (user explicitly chose "use as-is")
 - `requirements.txt` has a pip resolver conflict between pinned `litellm==1.80.0` wheel and `emergentintegrations==0.2.0`; both are already installed in the venv so app runs fine. Use `--no-deps` when re-installing.

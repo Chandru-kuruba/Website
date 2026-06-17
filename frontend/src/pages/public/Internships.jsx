@@ -4,6 +4,7 @@ import { INTERNSHIP_GROUPS } from "../../lib/constants";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { ArrowUpRight, CheckCircle2, Search } from "lucide-react";
+import SEO, { breadcrumbLd } from "../../components/SEO";
 
 export default function Internships() {
   const [filter, setFilter] = useState("");
@@ -119,6 +120,15 @@ export default function Internships() {
 
   return (
     <div data-testid="internships-page">
+      <SEO
+        title="Internships — 30+ tracks, real client projects"
+        description="Mentored remote internships across 30+ tech domains. Real client work, verifiable certificates, letter of recommendation. Apply free."
+        path="/internships"
+        jsonLd={breadcrumbLd([
+          { name: "Home", url: "/" },
+          { name: "Internships", url: "/internships" },
+        ])}
+      />
       <section className="border-b border-border bg-white">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-16 grid grid-cols-1 md:grid-cols-12 gap-8">
           <div className="md:col-span-8">

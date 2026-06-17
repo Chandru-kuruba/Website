@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { INDUSTRIES, COMPANY, PRIMARY_SERVICES } from "../../lib/constants";
 import { ArrowUpRight, Check, Globe, ShieldCheck, Zap, Award, PenLine } from "lucide-react";
+import SEO, { organizationLd, websiteLd } from "../../components/SEO";
 
 export default function Home() {
   const [projects, setProjects] = useState([]);
@@ -15,6 +16,12 @@ export default function Home() {
 
   return (
     <div data-testid="home-page">
+      <SEO
+        title="Websites, CRMs & AI tools for small businesses"
+        description="Hand-coded websites, booking systems, CRMs and AI tools — built by a Bengaluru team for clinics, salons, restaurants and SMBs from Austin to Atlanta. MVP live in 14 days."
+        path="/"
+        jsonLd={[organizationLd(), websiteLd()]}
+      />
       {/* HERO */}
       <section className="relative overflow-hidden border-b border-border bg-white grain">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-20 md:py-32 grid grid-cols-1 md:grid-cols-12 gap-10 items-end">

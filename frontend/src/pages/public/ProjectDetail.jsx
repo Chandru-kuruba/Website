@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useVisitorTracker } from "../../lib/tracker";
 import { ArrowUpRight, ExternalLink, Monitor, Image as ImageIcon, X } from "lucide-react";
+import SEO, { breadcrumbLd } from "../../components/SEO";
 
 export default function ProjectDetail() {
   const { id } = useParams();
@@ -22,6 +23,17 @@ export default function ProjectDetail() {
 
   return (
     <div data-testid="project-detail">
+      <SEO
+        title={`${project.name} — ${project.industry}`}
+        description={project.description || `Live project for the ${project.industry} industry — built by Chand Web Technology.`}
+        path={`/projects/${id}`}
+        image={project.thumbnail}
+        jsonLd={breadcrumbLd([
+          { name: "Home", url: "/" },
+          { name: "Projects", url: "/projects" },
+          { name: project.name, url: `/projects/${id}` },
+        ])}
+      />
       <section className="border-b border-border bg-white">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-16">
           <Link to="/projects" className="text-sm text-[#4B5563] hover:text-[#002FA7] font-mono-tag mb-6 inline-block" data-testid="back-to-projects">

@@ -1,13 +1,41 @@
 import { useParams, Link } from "react-router-dom";
 import { INDUSTRIES, PRIMARY_SERVICES } from "../../lib/constants";
 import { ArrowUpRight } from "lucide-react";
+import SEO, { breadcrumbLd, serviceLd } from "../../components/SEO";
 
 export default function Services() {
   const { industry } = useParams();
   const decoded = industry ? decodeURIComponent(industry) : null;
 
+  const seoTitle = decoded ? `Web tech for ${decoded} businesses` : "Services — Websites, CRMs, AI";
+  const seoDesc = decoded
+    ? `Custom websites, booking systems and automation built specifically for ${decoded} businesses. Built in 14 days. USA-ready.`
+    : "Ten focused services — websites, e-commerce, mobile apps, CRMs, AI, automation, SEO, marketing, cloud and internships.";
+
   return (
     <div data-testid="services-page">
+      <SEO
+        title={seoTitle}
+        description={seoDesc}
+        path={decoded ? `/services/${encodeURIComponent(decoded)}` : "/services"}
+        jsonLd={[
+          breadcrumbLd(
+            decoded
+              ? [
+                  { name: "Home", url: "/" },
+                  { name: "Services", url: "/services" },
+                  { name: decoded, url: `/services/${encodeURIComponent(decoded)}` },
+                ]
+              : [
+                  { name: "Home", url: "/" },
+                  { name: "Services", url: "/services" },
+                ],
+          ),
+          ...(decoded
+            ? [serviceLd(`Web technology for ${decoded}`, seoDesc)]
+            : PRIMARY_SERVICES.slice(0, 6).map((s) => serviceLd(s.title, s.body))),
+        ]}
+      />
       <section className="border-b border-border bg-white">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-20 md:py-28">
           <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#002FA7] mb-4">

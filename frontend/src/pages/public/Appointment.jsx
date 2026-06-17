@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { Calendar, Clock, Globe, CheckCircle2 } from "lucide-react";
+import SEO, { breadcrumbLd } from "../../components/SEO";
 
 const COMMON_TZ = [
   "Asia/Kolkata",
@@ -117,6 +118,15 @@ export default function Appointment() {
 
   return (
     <div data-testid="appointment-page">
+      <SEO
+        title="Book a Free Consultation"
+        description="Pick a 30-minute slot that works in your timezone. We'll review your project, scope, and timeline — no sales pressure."
+        path="/appointment"
+        jsonLd={breadcrumbLd([
+          { name: "Home", url: "/" },
+          { name: "Appointment", url: "/appointment" },
+        ])}
+      />
       <section className="border-b border-border bg-white">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-16">
           <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#002FA7] mb-4">/ Free consultation</div>

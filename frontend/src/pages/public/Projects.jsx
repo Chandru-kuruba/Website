@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { INDUSTRIES } from "../../lib/constants";
 import { ArrowUpRight } from "lucide-react";
+import SEO, { breadcrumbLd } from "../../components/SEO";
 
 export default function Projects() {
   const [projects, setProjects] = useState([]);
@@ -16,6 +17,15 @@ export default function Projects() {
 
   return (
     <div data-testid="projects-page">
+      <SEO
+        title="Projects — Live sites for real businesses"
+        description="See live projects we've built across clinics, salons, restaurants, auto dealers and more. Real client work, not template mockups."
+        path="/projects"
+        jsonLd={breadcrumbLd([
+          { name: "Home", url: "/" },
+          { name: "Projects", url: "/projects" },
+        ])}
+      />
       <section className="border-b border-border bg-white">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-20 md:py-28">
           <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#002FA7] mb-4">/ Live projects</div>

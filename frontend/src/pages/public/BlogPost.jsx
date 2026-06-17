@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { api } from "../../lib/api";
+import SEO, { blogPostingLd, breadcrumbLd } from "../../components/SEO";
 
 export default function BlogPost() {
   const { slug } = useParams();
@@ -15,6 +16,21 @@ export default function BlogPost() {
 
   return (
     <article data-testid="blog-post" className="max-w-3xl mx-auto px-6 py-16">
+      <SEO
+        title={post.title}
+        description={post.excerpt}
+        path={`/blog/${slug}`}
+        image={post.cover_image}
+        type="article"
+        jsonLd={[
+          blogPostingLd({ ...post, slug }),
+          breadcrumbLd([
+            { name: "Home", url: "/" },
+            { name: "Blog", url: "/blog" },
+            { name: post.title, url: `/blog/${slug}` },
+          ]),
+        ]}
+      />
       <Link to="/blog" className="text-sm text-[#4B5563] hover:text-[#002FA7] font-mono-tag" data-testid="back-to-blog">← All posts</Link>
       <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#002FA7] mt-6 mb-3">{post.category}</div>
       <h1 className="font-display text-4xl md:text-5xl font-bold tracking-tight leading-tight">{post.title}</h1>

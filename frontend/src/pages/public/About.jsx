@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { COMPANY, TARGET_MARKETS, PRIMARY_SERVICES } from "../../lib/constants";
 import { ArrowUpRight } from "lucide-react";
+import SEO, { organizationLd, breadcrumbLd } from "../../components/SEO";
 
 export default function About() {
   const [team, setTeam] = useState([]);
@@ -12,6 +13,18 @@ export default function About() {
 
   return (
     <div data-testid="about-page">
+      <SEO
+        title="About the team & company"
+        description="A young company with old-school discipline. Bengaluru-based engineering team serving small businesses across the US, UK, Canada, Australia and India."
+        path="/about"
+        jsonLd={[
+          organizationLd(),
+          breadcrumbLd([
+            { name: "Home", url: "/" },
+            { name: "About", url: "/about" },
+          ]),
+        ]}
+      />
       <section className="border-b border-border bg-white">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-16 grid grid-cols-1 md:grid-cols-12 gap-10">
           <div className="md:col-span-8">

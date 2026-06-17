@@ -5,6 +5,7 @@ import { Search, ShieldCheck, ShieldAlert, Lock, CheckCircle2, Loader2, Shield, 
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { openRazorpayForCertificate } from "../../lib/razorpay";
+import SEO, { breadcrumbLd } from "../../components/SEO";
 
 export default function VerifyCertificate() {
   const [params] = useSearchParams();
@@ -69,6 +70,15 @@ export default function VerifyCertificate() {
 
   return (
     <div data-testid="verify-page">
+      <SEO
+        title="Verify Certificate"
+        description="Publicly verify any certificate issued by Chand Web Technology. Search by Certificate ID or student name."
+        path="/verify-certificate"
+        jsonLd={breadcrumbLd([
+          { name: "Home", url: "/" },
+          { name: "Verify Certificate", url: "/verify-certificate" },
+        ])}
+      />
       <section className="border-b border-border bg-white">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-16">
           <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#002FA7] mb-4">/ Public verification portal</div>

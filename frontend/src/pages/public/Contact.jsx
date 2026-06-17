@@ -3,6 +3,7 @@ import { api, formatApiError } from "../../lib/api";
 import { INDUSTRIES, COMPANY } from "../../lib/constants";
 import { toast } from "sonner";
 import { Mail, Clock, MapPin, ArrowUpRight } from "lucide-react";
+import SEO, { breadcrumbLd, organizationLd } from "../../components/SEO";
 
 const TABS = [
   { key: "contact", label: "Contact" },
@@ -43,6 +44,18 @@ export default function Contact() {
 
   return (
     <div data-testid="contact-page">
+      <SEO
+        title="Contact — Get a quote, ask a question"
+        description="Email us, request a fixed-price quote, or book a free 30-min consultation. We respond within 24 hours."
+        path="/contact"
+        jsonLd={[
+          organizationLd(),
+          breadcrumbLd([
+            { name: "Home", url: "/" },
+            { name: "Contact", url: "/contact" },
+          ]),
+        ]}
+      />
       <section className="border-b border-border bg-white">
         <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 py-16">
           <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#002FA7] mb-4">/ Get in touch</div>

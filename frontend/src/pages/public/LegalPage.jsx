@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
+import SEO, { breadcrumbLd } from "../../components/SEO";
 
 /**
  * Public renderer for admin-editable legal documents.
@@ -45,6 +46,15 @@ export default function LegalPage({ slug }) {
       data-testid={`legal-${slug}`}
       className="max-w-3xl mx-auto px-6 md:px-10 py-16"
     >
+      <SEO
+        title={doc.title}
+        description={`${doc.title} for Chand Web Technology Private Limited.`}
+        path={`/${slug}`}
+        jsonLd={breadcrumbLd([
+          { name: "Home", url: "/" },
+          { name: doc.title, url: `/${slug}` },
+        ])}
+      />
       <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#E53935] mb-3">
         / Legal
       </div>
