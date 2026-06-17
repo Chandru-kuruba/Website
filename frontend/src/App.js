@@ -30,6 +30,7 @@ import AdminAppointments from "@/pages/admin/AdminAppointments";
 import AdminInternships from "@/pages/admin/AdminInternships";
 import AdminInternshipSettings from "@/pages/admin/AdminInternshipSettings";
 import AdminTasks from "@/pages/admin/AdminTasks";
+import AdminInternWorks from "@/pages/admin/AdminInternWorks";
 import AdminCertificates from "@/pages/admin/AdminCertificates";
 import AdminCertificateTemplate from "@/pages/admin/AdminCertificateTemplate";
 import AdminOfferLetters from "@/pages/admin/AdminOfferLetters";
@@ -89,6 +90,7 @@ function App() {
             <Route path="internships" element={<AdminInternships />} />
             <Route path="internship-settings" element={<AdminInternshipSettings />} />
             <Route path="tasks" element={<AdminTasks />} />
+            <Route path="intern-works" element={<AdminInternWorks />} />
             <Route path="whatsapp-groups" element={<AdminWhatsAppGroups />} />
             <Route path="certificates" element={<AdminCertificates />} />
             <Route path="certificate-template" element={<AdminCertificateTemplate />} />

@@ -133,6 +133,9 @@ async def admin_delete_domain_config(domain: str, _: dict = Depends(require_admi
 # ---------------------------------------------------------------------------
 
 MAX_PDF_BYTES = 15 * 1024 * 1024  # 15 MB
+MAX_ZIP_BYTES = 50 * 1024 * 1024  # 50 MB
+ZIP_MAGIC = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
+ALLOWED_STATUSES = {"pending", "approved", "rejected", "changes_requested"}
 
 
 @router.get("/admin/tasks")
@@ -279,5 +282,176 @@ async def public_task_download(task_id: str, offer_letter_id: str):
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'inline; filename="{task.get("filename", "task.pdf")}"'
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# WORK SUBMISSIONS (intern uploads ZIP per week)
+# ---------------------------------------------------------------------------
+
+class SubmissionStatusIn(BaseModel):
+    status: str
+    admin_notes: Optional[str] = None
+
+
+def _strip_sub(s: dict, *, include_zip: bool = False) -> dict:
+    s.pop("_id", None)
+    if not include_zip:
+        s.pop("zip_b64", None)
+    return s
+
+
+@router.post("/tasks/submit-work")
+async def public_submit_work(
+    offer_letter_id: str = Form(...),
+    week_number: int = Form(..., ge=1, le=52),
+    notes: Optional[str] = Form(None),
+    zip_file: UploadFile = File(...),
+):
+    offer = await _verify_intern(offer_letter_id)
+    intern_domain = (offer.get("domain") or "").strip()
+    if not intern_domain:
+        raise HTTPException(400, "Your offer letter is missing a domain. Contact admin.")
+
+    config = await db.domain_configs.find_one({"domain": intern_domain})
+    if not config:
+        raise HTTPException(403, f"Submissions for '{intern_domain}' are not active yet.")
+    if not config.get("is_open"):
+        raise HTTPException(403, f"Submissions for '{intern_domain}' are currently closed.")
+    if int(week_number) > int(config.get("duration_weeks", 0)):
+        raise HTTPException(400, f"Week {week_number} is outside your domain's {config.get('duration_weeks')}-week duration.")
+
+    content = await zip_file.read()
+    if len(content) == 0:
+        raise HTTPException(400, "Empty file.")
+    if len(content) > MAX_ZIP_BYTES:
+        raise HTTPException(400, "ZIP too large (max 50 MB).")
+    if not any(content.startswith(m) for m in ZIP_MAGIC):
+        raise HTTPException(400, "Only ZIP files are allowed. Please bundle all your files into a .zip and try again.")
+
+    now_iso = now_utc().isoformat()
+    doc = {
+        "id": new_id(),
+        "offer_letter_id": offer.get("offer_id"),
+        "student_name": offer.get("student_name"),
+        "student_email": offer.get("student_email"),
+        "domain": intern_domain,
+        "week_number": int(week_number),
+        "filename": zip_file.filename or f"week-{week_number}-submission.zip",
+        "size_bytes": len(content),
+        "notes": (notes or "").strip(),
+        "zip_b64": base64.b64encode(content).decode("ascii"),
+        "status": "pending",
+        "admin_notes": "",
+        "submitted_at": now_iso,
+        "updated_at": now_iso,
+    }
+    # Replace prior submission for the same intern+week (latest counts)
+    await db.work_submissions.delete_many(
+        {"offer_letter_id": doc["offer_letter_id"], "week_number": doc["week_number"]}
+    )
+    await db.work_submissions.insert_one(doc)
+    return _strip_sub(doc)
+
+
+@router.get("/tasks/my-submissions")
+async def public_my_submissions(offer_letter_id: str):
+    offer = await _verify_intern(offer_letter_id)
+    rows = (
+        await db.work_submissions.find(
+            {"offer_letter_id": offer.get("offer_id")},
+            {"_id": 0, "zip_b64": 0},
+        )
+        .sort("week_number", 1)
+        .to_list(500)
+    )
+    return rows
+
+
+@router.get("/admin/submissions")
+async def admin_list_submissions(
+    domain: Optional[str] = None,
+    offer_letter_id: Optional[str] = None,
+    status: Optional[str] = None,
+    _: dict = Depends(require_admin),
+):
+    q: dict = {}
+    if domain:
+        q["domain"] = domain
+    if offer_letter_id:
+        q["offer_letter_id"] = offer_letter_id
+    if status:
+        q["status"] = status
+    rows = (
+        await db.work_submissions.find(q, {"_id": 0, "zip_b64": 0})
+        .sort("submitted_at", -1)
+        .to_list(5000)
+    )
+    return rows
+
+
+@router.get("/admin/submissions/grouped")
+async def admin_submissions_grouped(_: dict = Depends(require_admin)):
+    """Group submissions by intern (offer letter id), include domain duration so
+    the admin UI can render N week-slots per intern."""
+    subs = await db.work_submissions.find({}, {"_id": 0, "zip_b64": 0}).sort("submitted_at", -1).to_list(10000)
+    configs = await db.domain_configs.find({}, {"_id": 0}).to_list(500)
+    config_by_domain = {c["domain"]: c for c in configs}
+
+    interns: dict = {}
+    for s in subs:
+        key = s["offer_letter_id"]
+        if key not in interns:
+            cfg = config_by_domain.get(s["domain"]) or {}
+            interns[key] = {
+                "offer_letter_id": key,
+                "student_name": s.get("student_name"),
+                "student_email": s.get("student_email"),
+                "domain": s["domain"],
+                "duration_weeks": int(cfg.get("duration_weeks", 0)) or None,
+                "submissions": [],
+                "latest_submitted_at": s.get("submitted_at"),
+            }
+        interns[key]["submissions"].append(s)
+
+    return list(interns.values())
+
+
+@router.put("/admin/submissions/{sub_id}")
+async def admin_update_submission(
+    sub_id: str, payload: SubmissionStatusIn, _: dict = Depends(require_admin)
+):
+    if payload.status not in ALLOWED_STATUSES:
+        raise HTTPException(400, f"Status must be one of: {sorted(ALLOWED_STATUSES)}")
+    res = await db.work_submissions.update_one(
+        {"id": sub_id},
+        {"$set": {
+            "status": payload.status,
+            "admin_notes": (payload.admin_notes or "").strip(),
+            "updated_at": now_utc().isoformat(),
+        }},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Submission not found")
+    return {"ok": True}
+
+
+@router.delete("/admin/submissions/{sub_id}")
+async def admin_delete_submission(sub_id: str, _: dict = Depends(require_admin)):
+    await db.work_submissions.delete_one({"id": sub_id})
+    return {"ok": True}
+
+
+@router.get("/admin/submissions/{sub_id}/download")
+async def admin_download_submission(sub_id: str, _: dict = Depends(require_admin)):
+    sub = await db.work_submissions.find_one({"id": sub_id})
+    if not sub or not sub.get("zip_b64"):
+        raise HTTPException(404, "Submission not found")
+    return FastAPIResponse(
+        content=base64.b64decode(sub["zip_b64"]),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{sub.get("filename", "submission.zip")}"'
         },
     )
