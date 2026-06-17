@@ -1,15 +1,35 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import AdminHeader from "./_AdminHeader";
 import { Globe, Monitor, Smartphone, MapPin } from "lucide-react";
+import ExportMenu from "../../components/ExportMenu";
 
 const PAGE_SIZE = 50;
+
+const EXPORT_COLUMNS = [
+  { key: "created_at", label: "When (UTC)" },
+  { key: "ip", label: "IP" },
+  { key: "country", label: "Country" },
+  { key: "region", label: "Region" },
+  { key: "city", label: "City" },
+  { key: "page", label: "Page" },
+  { key: "referrer", label: "Referrer" },
+  { key: "utm_source", label: "UTM Source" },
+  { key: "utm_medium", label: "UTM Medium" },
+  { key: "utm_campaign", label: "UTM Campaign" },
+  { key: "device", label: "Device" },
+  { key: "browser", label: "Browser" },
+  { key: "os", label: "OS" },
+  { key: "language", label: "Language" },
+  { key: "timezone", label: "Timezone" },
+];
 
 export default function AdminVisitors() {
   const [data, setData] = useState({ rows: [], total: 0 });
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("");
+  const tableRef = useRef(null);
 
   useEffect(() => {
     setLoading(true);
@@ -59,7 +79,11 @@ export default function AdminVisitors() {
         />
       </div>
 
-      <div className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
+      <div className="flex justify-end mb-3">
+        <ExportMenu data={visible} columns={EXPORT_COLUMNS} filename="visitors" elementRef={tableRef} testid="visitors-export" />
+      </div>
+
+      <div ref={tableRef} className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
         <table className="w-full text-sm" data-testid="visitors-table">
           <thead className="bg-white/5">
             <tr>

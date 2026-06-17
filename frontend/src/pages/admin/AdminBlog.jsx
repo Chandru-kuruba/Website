@@ -1,10 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { Plus, Trash2, Pencil, Eye, EyeOff } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import { BLOG_CATEGORIES } from "../../lib/constants";
 import RichEditor from "../../components/RichEditor";
+import ExportMenu from "../../components/ExportMenu";
+
+const EXPORT_COLUMNS = [
+  { key: "title", label: "Title" },
+  { key: "slug", label: "Slug" },
+  { key: "category", label: "Category" },
+  { key: "excerpt", label: "Excerpt" },
+  { key: "tags", label: "Tags", value: (r) => (Array.isArray(r.tags) ? r.tags.join(", ") : r.tags || "") },
+  { key: "is_published", label: "Published" },
+  { key: "created_at", label: "Created" },
+];
 
 const EMPTY = {
   title: "",
@@ -22,6 +33,7 @@ export default function AdminBlog() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null); // post id when editing
   const [form, setForm] = useState(EMPTY);
+  const tableRef = useRef(null);
 
   const load = () =>
     api.get("/admin/blog").then(({ data }) => setRows(data)).catch(() => {});
@@ -90,25 +102,28 @@ export default function AdminBlog() {
 
   return (
     <div className="p-8" data-testid="admin-blog">
-      <div className="flex items-end justify-between">
+      <div className="flex items-end justify-between flex-wrap gap-3">
         <AdminHeader
           title="Blog Posts"
           tag="Content"
           subtitle="SEO-optimised articles published to the public blog."
         />
-        {!open && (
-          <button
-            data-testid="post-new"
-            onClick={() => {
-              setForm(EMPTY);
-              setEditing(null);
-              setOpen(true);
-            }}
-            className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm text-white hover:bg-[#001F75] mb-8 transition-colors duration-200"
-          >
-            <Plus className="w-4 h-4" /> New
-          </button>
-        )}
+        <div className="mb-8 flex items-center gap-2">
+          <ExportMenu data={rows} columns={EXPORT_COLUMNS} filename="blog_posts" elementRef={tableRef} testid="blog-export" />
+          {!open && (
+            <button
+              data-testid="post-new"
+              onClick={() => {
+                setForm(EMPTY);
+                setEditing(null);
+                setOpen(true);
+              }}
+              className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm text-white hover:bg-[#001F75] transition-colors duration-200"
+            >
+              <Plus className="w-4 h-4" /> New
+            </button>
+          )}
+        </div>
       </div>
 
       {open && (
@@ -228,7 +243,7 @@ export default function AdminBlog() {
         </form>
       )}
 
-      <div className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
+      <div ref={tableRef} className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-white/5">
             <tr>

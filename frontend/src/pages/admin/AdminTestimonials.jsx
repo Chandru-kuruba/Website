@@ -1,8 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
+import ExportMenu from "../../components/ExportMenu";
+
+const COLUMNS = [
+  { key: "name", label: "Name" },
+  { key: "role", label: "Role" },
+  { key: "company", label: "Company" },
+  { key: "rating", label: "Rating" },
+  { key: "quote", label: "Quote" },
+  { key: "created_at", label: "Created" },
+];
 
 const EMPTY = { name: "", role: "", company: "", quote: "", rating: 5, avatar: "" };
 
@@ -10,6 +20,7 @@ export default function AdminTestimonials() {
   const [rows, setRows] = useState([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
+  const tableRef = useRef(null);
 
   const load = () => api.get("/testimonials").then(({ data }) => setRows(data)).catch(() => {});
   useEffect(() => { load(); }, []);
@@ -35,11 +46,14 @@ export default function AdminTestimonials() {
 
   return (
     <div className="p-8" data-testid="admin-testimonials">
-      <div className="flex items-end justify-between">
+      <div className="flex items-end justify-between flex-wrap gap-3">
         <AdminHeader title="Testimonials" tag="Social Proof" subtitle="Client quotes shown across the public site." />
-        <button data-testid="testi-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm hover:bg-[#001F75] mb-8 transition-colors duration-200">
-          <Plus className="w-4 h-4" /> New
-        </button>
+        <div className="mb-8 flex items-center gap-2">
+          <ExportMenu data={rows} columns={COLUMNS} filename="testimonials" elementRef={tableRef} testid="testi-export" />
+          <button data-testid="testi-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200">
+            <Plus className="w-4 h-4" /> New
+          </button>
+        </div>
       </div>
 
       {open && (
@@ -59,7 +73,7 @@ export default function AdminTestimonials() {
         </form>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-white/5">
+      <div ref={tableRef} className="grid grid-cols-1 md:grid-cols-3 gap-px bg-white/5">
         {rows.length === 0 && <div className="bg-[#0A0A0A] p-6 text-center text-white/40 font-mono-tag md:col-span-3">No testimonials yet.</div>}
         {rows.map((t) => (
           <div key={t.id} className="bg-[#0A0A0A] p-5" data-testid={`testi-card-${t.id}`}>

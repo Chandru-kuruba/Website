@@ -1,11 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { toast } from "sonner";
 import { X } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
+import ExportMenu from "../../components/ExportMenu";
+
+const COLUMNS = [
+  { key: "slot_utc", label: "Slot (UTC)" },
+  { key: "name", label: "Client" },
+  { key: "email", label: "Email" },
+  { key: "phone", label: "Phone" },
+  { key: "country", label: "Country" },
+  { key: "timezone", label: "Timezone" },
+  { key: "topic", label: "Topic" },
+  { key: "status", label: "Status" },
+  { key: "meeting_link", label: "Meeting Link" },
+  { key: "created_at", label: "Created" },
+];
 
 export default function AdminAppointments() {
   const [rows, setRows] = useState([]);
+  const tableRef = useRef(null);
 
   const load = () => api.get("/admin/appointments").then(({ data }) => setRows(data)).catch(() => {});
   useEffect(() => { load(); }, []);
@@ -19,8 +34,13 @@ export default function AdminAppointments() {
 
   return (
     <div className="p-8" data-testid="admin-appointments">
-      <AdminHeader title="Appointments" tag="Booking" subtitle="All USA & global consultation bookings." />
-      <div className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
+      <div className="flex items-end justify-between gap-3 flex-wrap">
+        <AdminHeader title="Appointments" tag="Booking" subtitle="All USA & global consultation bookings." />
+        <div className="mb-8">
+          <ExportMenu data={rows} columns={COLUMNS} filename="appointments" elementRef={tableRef} testid="appts-export" />
+        </div>
+      </div>
+      <div ref={tableRef} className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
         <table className="w-full text-sm" data-testid="appointments-table">
           <thead className="bg-white/5">
             <tr>

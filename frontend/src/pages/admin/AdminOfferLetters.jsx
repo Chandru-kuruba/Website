@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { Plus, Trash2, Printer, FileText, Settings, Link2, Download } from "lucide-react";
@@ -7,6 +7,23 @@ import SvgTemplateEditor from "../../components/SvgTemplateEditor";
 import DocPrintPreview from "../../components/DocPrintPreview";
 import { extractPlaceholders, extractPlaceholdersFromPages } from "../../components/SvgRenderer";
 import { INTERNSHIP_DOMAINS } from "../../lib/constants";
+import ExportMenu from "../../components/ExportMenu";
+
+const EXPORT_COLUMNS = [
+  { key: "offer_id", label: "Offer ID" },
+  { key: "application_id", label: "Application ID" },
+  { key: "student_name", label: "Student" },
+  { key: "student_email", label: "Email" },
+  { key: "domain", label: "Domain" },
+  { key: "issue_date", label: "Issue Date" },
+  { key: "start_date", label: "Start Date" },
+  { key: "end_date", label: "End Date" },
+  { key: "stipend", label: "Stipend" },
+  { key: "allowance", label: "Allowance" },
+  { key: "acceptance_date", label: "Acceptance Date" },
+  { key: "notes", label: "Notes" },
+  { key: "created_at", label: "Created" },
+];
 
 // Tokens that we already wire up automatically. Anything else (custom
 // {{key}} in the SVG) gets a free-form input.
@@ -42,6 +59,7 @@ export default function AdminOfferLetters() {
   const [templateSvg, setTemplateSvg] = useState("");
   const [templatePages, setTemplatePages] = useState([]);
   const [previewLetter, setPreviewLetter] = useState(null);
+  const tableRef = useRef(null);
 
   const load = async () => {
     try {
@@ -205,14 +223,17 @@ export default function AdminOfferLetters() {
               </div>
             )}
             <div />
-            <button
-              data-testid="ol-new"
-              onClick={() => setOpen(true)}
-              disabled={!templateSvg && !(templatePages && templatePages.length)}
-              className="inline-flex items-center gap-2 bg-[#002FA7] text-white px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Plus className="w-4 h-4" /> New Offer Letter
-            </button>
+            <div className="flex items-center gap-2">
+              <ExportMenu data={rows} columns={EXPORT_COLUMNS} filename="offer_letters" elementRef={tableRef} testid="ol-export" />
+              <button
+                data-testid="ol-new"
+                onClick={() => setOpen(true)}
+                disabled={!templateSvg && !(templatePages && templatePages.length)}
+                className="inline-flex items-center gap-2 bg-[#002FA7] text-white px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Plus className="w-4 h-4" /> New Offer Letter
+              </button>
+            </div>
           </div>
 
           {open && (
@@ -307,7 +328,7 @@ export default function AdminOfferLetters() {
             </form>
           )}
 
-          <div className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
+          <div ref={tableRef} className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
             <table className="w-full text-sm" data-testid="ol-table">
               <thead className="bg-white/5">
                 <tr><Th>Offer ID</Th><Th>Student</Th><Th>Domain</Th><Th>Issue Date</Th><Th></Th></tr>

@@ -1,8 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
+import ExportMenu from "../../components/ExportMenu";
+
+const COLUMNS = [
+  { key: "name", label: "Name" },
+  { key: "role", label: "Role" },
+  { key: "bio", label: "Bio" },
+  { key: "linkedin", label: "LinkedIn" },
+  { key: "order", label: "Order" },
+];
 
 const EMPTY = { name: "", role: "", bio: "", avatar: "", linkedin: "", order: 0 };
 
@@ -10,6 +19,7 @@ export default function AdminTeam() {
   const [rows, setRows] = useState([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
+  const tableRef = useRef(null);
 
   const load = () => api.get("/team").then(({ data }) => setRows(data)).catch(() => {});
   useEffect(() => { load(); }, []);
@@ -35,11 +45,14 @@ export default function AdminTeam() {
 
   return (
     <div className="p-8" data-testid="admin-team">
-      <div className="flex items-end justify-between">
+      <div className="flex items-end justify-between flex-wrap gap-3">
         <AdminHeader title="Team" tag="People" subtitle="Public team members shown on the About page." />
-        <button data-testid="team-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm hover:bg-[#001F75] mb-8 transition-colors duration-200">
-          <Plus className="w-4 h-4" /> New
-        </button>
+        <div className="mb-8 flex items-center gap-2">
+          <ExportMenu data={rows} columns={COLUMNS} filename="team" elementRef={tableRef} testid="team-export" />
+          <button data-testid="team-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200">
+            <Plus className="w-4 h-4" /> New
+          </button>
+        </div>
       </div>
 
       {open && (
@@ -60,7 +73,7 @@ export default function AdminTeam() {
         </form>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-white/5">
+      <div ref={tableRef} className="grid grid-cols-2 md:grid-cols-4 gap-px bg-white/5">
         {rows.length === 0 && <div className="bg-[#0A0A0A] p-6 text-center text-white/40 font-mono-tag md:col-span-4">No team members yet.</div>}
         {rows.map((m) => (
           <div key={m.id} className="bg-[#0A0A0A] p-4 flex flex-col" data-testid={`team-card-${m.id}`}>

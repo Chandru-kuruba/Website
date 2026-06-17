@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, API_BASE } from "../../lib/api";
-import { Search, ShieldCheck, ShieldAlert, Lock, CheckCircle2, Loader2, Shield, Download } from "lucide-react";
+import { Search, ShieldCheck, ShieldAlert, Lock, CheckCircle2, Loader2, Shield, Download, Linkedin } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { openRazorpayForCertificate } from "../../lib/razorpay";
@@ -135,6 +135,28 @@ export default function VerifyCertificate() {
 
 function ValidCertificateCard({ certificate }) {
   const downloadUrl = `${API_BASE}/certificates/${encodeURIComponent(certificate.certificate_id)}/pdf`;
+  const verifyUrl = `${window.location.origin}/verify-certificate?id=${certificate.certificate_id}`;
+
+  // Best-effort parse of the issue date so we can pre-fill LinkedIn's
+  // "Add a Certification" form.
+  const issueDate = certificate.issue_date || certificate.completion_date || "";
+  const yyMatch = String(issueDate).match(/^(\d{4})-(\d{1,2})/);
+  const issueYear = yyMatch ? yyMatch[1] : "";
+  const issueMonth = yyMatch ? String(parseInt(yyMatch[2], 10)) : "";
+
+  const linkedinName = `${certificate.domain || "Internship"} Internship Completion`;
+  const linkedinUrl =
+    "https://www.linkedin.com/profile/add?" +
+    new URLSearchParams({
+      startTask: "CERTIFICATION_NAME",
+      name: linkedinName,
+      organizationName: "Chand Web Technology Private Limited",
+      ...(issueYear && { issueYear }),
+      ...(issueMonth && { issueMonth }),
+      certId: certificate.certificate_id || "",
+      certUrl: verifyUrl,
+    }).toString();
+
   return (
     <div className="mt-8 bg-white border-2 border-[#002FA7] p-8" data-testid="verify-result-valid">
       <div className="flex items-center gap-3 text-[#002FA7]">
@@ -169,7 +191,7 @@ function ValidCertificateCard({ certificate }) {
               )}
             </div>
           )}
-          <div className="pt-4">
+          <div className="pt-4 flex flex-wrap gap-3">
             <a
               href={downloadUrl}
               target="_blank"
@@ -179,12 +201,21 @@ function ValidCertificateCard({ certificate }) {
             >
               <Download className="w-4 h-4" /> Download PDF
             </a>
+            <a
+              href={linkedinUrl}
+              target="_blank"
+              rel="noreferrer"
+              data-testid="verify-add-linkedin"
+              className="inline-flex items-center gap-2 bg-[#0A66C2] text-white px-5 py-3 text-sm font-medium hover:bg-[#08518f] transition-colors duration-200"
+            >
+              <Linkedin className="w-4 h-4" /> Add to LinkedIn
+            </a>
           </div>
         </div>
         <div className="border border-border p-4 flex flex-col items-center justify-center bg-[#FAFAFA]">
           <div className="bg-white border border-border p-2" data-testid="qr-code">
             <QRCodeSVG
-              value={`${window.location.origin}/verify-certificate?id=${certificate.certificate_id}`}
+              value={verifyUrl}
               size={128}
               level="M"
               includeMargin={false}

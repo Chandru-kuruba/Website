@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { toast } from "sonner";
 import { Trash2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
+import ExportMenu from "../../components/ExportMenu";
 
 const STATUSES = ["new", "contacted", "qualified", "won", "lost"];
 const STATUS_COLORS = {
@@ -13,9 +14,23 @@ const STATUS_COLORS = {
   lost: "bg-red-500/20 text-red-300",
 };
 
+const EXPORT_COLUMNS = [
+  { key: "name", label: "Name" },
+  { key: "email", label: "Email" },
+  { key: "phone", label: "Phone" },
+  { key: "company", label: "Company" },
+  { key: "country", label: "Country" },
+  { key: "industry", label: "Industry" },
+  { key: "form_type", label: "Type" },
+  { key: "status", label: "Status" },
+  { key: "message", label: "Message" },
+  { key: "created_at", label: "Created" },
+];
+
 export default function AdminLeads() {
   const [leads, setLeads] = useState([]);
   const [filter, setFilter] = useState("");
+  const tableRef = useRef(null);
 
   const load = () =>
     api.get(filter ? `/admin/leads?status=${filter}` : "/admin/leads")
@@ -38,14 +53,19 @@ export default function AdminLeads() {
 
   return (
     <div className="p-8" data-testid="admin-leads">
-      <AdminHeader title="Leads" tag="CRM" subtitle="Inbound contact, quote and consultation requests." />
-      <div className="flex gap-2 mb-6">
+      <div className="flex items-end justify-between gap-3 flex-wrap">
+        <AdminHeader title="Leads" tag="CRM" subtitle="Inbound contact, quote and consultation requests." />
+        <div className="mb-8">
+          <ExportMenu data={leads} columns={EXPORT_COLUMNS} filename="leads" elementRef={tableRef} testid="leads-export" />
+        </div>
+      </div>
+      <div className="flex gap-2 mb-6 flex-wrap">
         <button data-testid="leads-filter-all" onClick={() => setFilter("")} className={`px-3 py-1.5 text-xs font-mono-tag border border-white/10 ${!filter ? "bg-[#002FA7]" : "bg-white/5"}`}>All</button>
         {STATUSES.map((s) => (
           <button key={s} data-testid={`leads-filter-${s}`} onClick={() => setFilter(s)} className={`px-3 py-1.5 text-xs font-mono-tag border border-white/10 ${filter === s ? "bg-[#002FA7]" : "bg-white/5"}`}>{s}</button>
         ))}
       </div>
-      <div className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
+      <div ref={tableRef} className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
         <table className="w-full text-sm" data-testid="leads-table">
           <thead className="bg-white/5">
             <tr>

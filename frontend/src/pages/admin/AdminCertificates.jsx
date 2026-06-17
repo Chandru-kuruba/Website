@@ -1,10 +1,31 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, formatApiError, API_BASE } from "../../lib/api";
 import { toast } from "sonner";
 import { Trash2, Plus, Link2, Printer, Lock, CheckCircle2, Download, IndianRupee, Save, Loader2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import { INTERNSHIP_DOMAINS } from "../../lib/constants";
 import DocPrintPreview from "../../components/DocPrintPreview";
+import ExportMenu from "../../components/ExportMenu";
+
+const EXPORT_COLUMNS = [
+  { key: "certificate_id", label: "Certificate ID" },
+  { key: "application_id", label: "Application ID" },
+  { key: "offer_id", label: "Offer ID" },
+  { key: "student_name", label: "Student" },
+  { key: "student_email", label: "Email" },
+  { key: "domain", label: "Domain" },
+  { key: "duration", label: "Duration" },
+  { key: "start_date", label: "Start Date" },
+  { key: "completion_date", label: "Completion Date" },
+  { key: "issue_date", label: "Issue Date" },
+  { key: "letter_recommendation", label: "LOR" },
+  { key: "letter_appreciation", label: "LOA" },
+  { key: "require_payment", label: "Require Payment" },
+  { key: "paid", label: "Paid" },
+  { key: "amount_inr", label: "Amount (INR)" },
+  { key: "payment_method", label: "Payment Method" },
+  { key: "paid_at", label: "Paid At" },
+];
 
 const EMPTY = {
   application_id: "",
@@ -29,6 +50,7 @@ export default function AdminCertificates() {
   const [previewCert, setPreviewCert] = useState(null);
   const [templateSvg, setTemplateSvg] = useState("");
   const [templatePages, setTemplatePages] = useState([]);
+  const tableRef = useRef(null);
 
   const load = async () => {
     const [certsRes, offersRes] = await Promise.all([
@@ -144,11 +166,14 @@ export default function AdminCertificates() {
 
   return (
     <div className="p-8" data-testid="admin-certificates">
-      <div className="flex items-end justify-between">
+      <div className="flex items-end justify-between flex-wrap gap-3">
         <AdminHeader title="Certificates" tag="Issue & Verify" subtitle="Generate verifiable certificates. Link them to internship applications to reuse the same ID." />
-        <button data-testid="cert-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200 mb-8">
-          <Plus className="w-4 h-4" /> New
-        </button>
+        <div className="mb-8 flex items-center gap-2">
+          <ExportMenu data={rows} columns={EXPORT_COLUMNS} filename="certificates" elementRef={tableRef} testid="cert-export" />
+          <button data-testid="cert-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200">
+            <Plus className="w-4 h-4" /> New
+          </button>
+        </div>
       </div>
 
       <CertPriceQuickEdit />
@@ -249,7 +274,7 @@ export default function AdminCertificates() {
         </form>
       )}
 
-      <div className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
+      <div ref={tableRef} className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
         <table className="w-full text-sm" data-testid="cert-table">
           <thead className="bg-white/5">
             <tr><Th>Cert ID</Th><Th>Student</Th><Th>Domain</Th><Th>Status</Th><Th>Extras</Th><Th></Th></tr>

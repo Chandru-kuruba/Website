@@ -1,9 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import { INDUSTRIES } from "../../lib/constants";
+import ExportMenu from "../../components/ExportMenu";
+
+const COLUMNS = [
+  { key: "name", label: "Name" },
+  { key: "industry", label: "Industry" },
+  { key: "url", label: "Live URL" },
+  { key: "description", label: "Description" },
+  { key: "technologies", label: "Technologies", value: (r) => (Array.isArray(r.technologies) ? r.technologies.join(", ") : r.technologies || "") },
+  { key: "features", label: "Features", value: (r) => (Array.isArray(r.features) ? r.features.join(", ") : r.features || "") },
+  { key: "views", label: "Views" },
+  { key: "clicks", label: "Clicks" },
+  { key: "is_published", label: "Published" },
+];
 
 const EMPTY = { name: "", industry: INDUSTRIES[0], url: "", thumbnail: "", screenshots: [], description: "", features: [], technologies: [], is_published: true };
 
@@ -11,6 +24,7 @@ export default function AdminProjects() {
   const [rows, setRows] = useState([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
+  const tableRef = useRef(null);
 
   const load = () => api.get("/projects").then(({ data }) => setRows(data)).catch(() => {});
   useEffect(() => { load(); }, []);
@@ -44,11 +58,14 @@ export default function AdminProjects() {
 
   return (
     <div className="p-8" data-testid="admin-projects">
-      <div className="flex items-end justify-between">
+      <div className="flex items-end justify-between flex-wrap gap-3">
         <AdminHeader title="Projects" tag="Showcase" subtitle="Live websites built for clients — visible on the public projects page." />
-        <button data-testid="proj-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm hover:bg-[#001F75] mb-8 transition-colors duration-200">
-          <Plus className="w-4 h-4" /> New
-        </button>
+        <div className="mb-8 flex items-center gap-2">
+          <ExportMenu data={rows} columns={COLUMNS} filename="projects" elementRef={tableRef} testid="proj-export" />
+          <button data-testid="proj-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200">
+            <Plus className="w-4 h-4" /> New
+          </button>
+        </div>
       </div>
 
       {open && (
@@ -76,7 +93,7 @@ export default function AdminProjects() {
         </form>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-white/5" data-testid="proj-grid">
+      <div ref={tableRef} className="grid grid-cols-1 md:grid-cols-3 gap-px bg-white/5" data-testid="proj-grid">
         {rows.length === 0 && <div className="bg-[#0A0A0A] p-6 text-center text-white/40 font-mono-tag md:col-span-3">No projects yet.</div>}
         {rows.map((p) => (
           <div key={p.id} className="bg-[#0A0A0A] p-4 group" data-testid={`proj-card-${p.id}`}>

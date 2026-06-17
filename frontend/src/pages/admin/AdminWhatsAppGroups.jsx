@@ -1,9 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { Trash2, Plus, ExternalLink, Search } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import { INTERNSHIP_GROUPS } from "../../lib/constants";
+import ExportMenu from "../../components/ExportMenu";
+
+const COLUMNS = [
+  { key: "domain", label: "Domain" },
+  { key: "group_link", label: "Group Link" },
+  { key: "note", label: "Note" },
+  { key: "created_at", label: "Created" },
+];
 
 const ALL_DOMAINS = INTERNSHIP_GROUPS.flatMap((g) => g.domains);
 
@@ -12,6 +20,7 @@ export default function AdminWhatsAppGroups() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ domain: ALL_DOMAINS[0], group_link: "", note: "" });
   const [filter, setFilter] = useState("");
+  const tableRef = useRef(null);
 
   const load = async () => {
     try {
@@ -52,11 +61,14 @@ export default function AdminWhatsAppGroups() {
 
   return (
     <div className="p-8" data-testid="admin-whatsapp">
-      <div className="flex items-end justify-between">
+      <div className="flex items-end justify-between flex-wrap gap-3">
         <AdminHeader title="WhatsApp Groups" tag="Per-domain links" subtitle="Each domain gets its own WhatsApp group. The link is auto-included in the application confirmation email." />
-        <button data-testid="wa-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#25D366] text-white px-4 py-2 text-sm hover:bg-[#1da851] mb-8 transition-colors duration-200">
-          <Plus className="w-4 h-4" /> New
-        </button>
+        <div className="mb-8 flex items-center gap-2">
+          <ExportMenu data={rows} columns={COLUMNS} filename="whatsapp_groups" elementRef={tableRef} testid="wa-export" />
+          <button data-testid="wa-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#25D366] text-white px-4 py-2 text-sm hover:bg-[#1da851] transition-colors duration-200">
+            <Plus className="w-4 h-4" /> New
+          </button>
+        </div>
       </div>
 
       {open && (
@@ -84,7 +96,7 @@ export default function AdminWhatsAppGroups() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-[#0A0A0A] border border-white/10 overflow-x-auto">
+        <div ref={tableRef} className="lg:col-span-2 bg-[#0A0A0A] border border-white/10 overflow-x-auto">
           <div className="p-4 border-b border-white/10 flex items-center gap-3">
             <Search className="w-4 h-4 text-white/40" />
             <input
