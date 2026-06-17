@@ -17,6 +17,7 @@ const NAV = [
 
 const FOOTER_PORTALS = [
   { to: "/internships", label: "Internships" },
+  { to: "/tasks", label: "Intern Tasks" },
   { to: "/verify-certificate", label: "Verify Certificate" },
   { to: "/blog", label: "Blog" },
   { to: "/contact", label: "Contact" },

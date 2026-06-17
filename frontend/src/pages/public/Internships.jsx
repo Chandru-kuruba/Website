@@ -1,15 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { INTERNSHIP_GROUPS } from "../../lib/constants";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { ArrowUpRight, CheckCircle2, Search } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Search, Lock, Calendar } from "lucide-react";
 import SEO, { breadcrumbLd } from "../../components/SEO";
 
 export default function Internships() {
   const [filter, setFilter] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [selectedDomain, setSelectedDomain] = useState("");
+  const [settings, setSettings] = useState(null);
   const [form, setForm] = useState({
     name: "", email: "", phone: "", college: "", degree: "", year: "",
     linkedin: "", github: "", resume_url: "", cover_note: "",
@@ -17,6 +18,12 @@ export default function Internships() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [appId, setAppId] = useState(null);
+
+  useEffect(() => {
+    api.get("/internships/settings").then(({ data }) => setSettings(data)).catch(() => setSettings({ is_open: true }));
+  }, []);
+
+  const isOpen = settings?.is_open !== false;
 
   const filteredGroups = filter
     ? INTERNSHIP_GROUPS
@@ -53,7 +60,7 @@ export default function Internships() {
             <div className="font-display text-2xl font-bold mt-1" data-testid="application-id">{appId}</div>
           </div>
           <p className="mt-6 text-sm text-[#4B5563]">
-            We've emailed you the next steps — including the WhatsApp group invite and internship guidelines.
+            We&apos;ve emailed you the next steps — including the WhatsApp group invite and internship guidelines.
           </p>
         </div>
       </div>
@@ -68,7 +75,7 @@ export default function Internships() {
         </button>
         <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#002FA7] mb-3">Application</div>
         <h1 className="font-display text-4xl font-bold tracking-tight">Apply for {selectedDomain}</h1>
-        <p className="text-[#4B5563] mt-2">Fill the form below. We'll get back within 48 hours.</p>
+        <p className="text-[#4B5563] mt-2">Fill the form below. We&apos;ll get back within 48 hours.</p>
 
         <form onSubmit={apply} className="mt-8 bg-white border border-border p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Honeypot */}
@@ -139,6 +146,7 @@ export default function Internships() {
             <p className="mt-6 text-lg text-[#4B5563] max-w-2xl leading-relaxed">
               6 to 12 weeks. Remote. 30+ domains. Mentors who actually ship. Certificate on completion.
             </p>
+            <ApplicationStatusBanner settings={settings} />
           </div>
           <div className="md:col-span-4 bg-[#0A0A0A] text-white p-6 grid grid-cols-2 gap-4">
             {[
@@ -192,16 +200,17 @@ export default function Internships() {
                 {group.domains.map((d, i) => (
                   <button
                     key={d}
-                    onClick={() => { setSelectedDomain(d); setShowForm(true); }}
+                    onClick={() => { if (!isOpen) { toast.error(settings?.closed_message || "Applications are currently closed."); return; } setSelectedDomain(d); setShowForm(true); }}
+                    disabled={!isOpen}
                     data-testid={`domain-apply-${d.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
-                    className="bg-white p-5 text-left hover:bg-[#002FA7] hover:text-white group transition-colors duration-200"
+                    className={`bg-white p-5 text-left group transition-colors duration-200 ${isOpen ? "hover:bg-[#002FA7] hover:text-white" : "opacity-50 cursor-not-allowed"}`}
                   >
                     <div className="font-mono-tag text-xs text-[#9CA3AF] group-hover:text-white/60">
                       {String(i + 1).padStart(2, "0")}
                     </div>
                     <div className="font-display font-bold text-base mt-2 leading-tight">{d}</div>
                     <div className="flex items-center gap-1 text-xs mt-3 opacity-60 group-hover:opacity-100">
-                      Apply <ArrowUpRight className="w-3 h-3" />
+                      {isOpen ? (<>Apply <ArrowUpRight className="w-3 h-3" /></>) : (<><Lock className="w-3 h-3" /> Closed</>)}
                     </div>
                   </button>
                 ))}
@@ -252,6 +261,33 @@ function Field({ label, type = "text", value, onChange, testid, required, placeh
         placeholder={placeholder}
         className="px-3 py-2.5 border border-border bg-white focus:outline-none focus:border-[#002FA7] text-sm"
       />
+    </div>
+  );
+}
+
+function ApplicationStatusBanner({ settings }) {
+  if (!settings) return null;
+  const isOpen = settings.is_open !== false;
+  return (
+    <div
+      data-testid="application-status-banner"
+      className={`mt-6 inline-flex flex-col gap-1 border px-4 py-3 ${
+        isOpen ? "border-green-200 bg-green-50" : "border-red-200 bg-red-50"
+      }`}
+    >
+      <div className="flex items-center gap-2 text-sm font-medium">
+        <span className={`w-2 h-2 rounded-full ${isOpen ? "bg-green-500" : "bg-red-500"}`} />
+        {isOpen ? "Applications are OPEN" : "Applications are CLOSED"}
+      </div>
+      {(settings.open_date || settings.close_date) && (
+        <div className="flex items-center gap-2 text-xs text-[#4B5563] font-mono-tag">
+          <Calendar className="w-3 h-3" />
+          {settings.open_date || "—"} → {settings.close_date || "—"}
+        </div>
+      )}
+      {!isOpen && settings.closed_message && (
+        <div className="text-xs text-[#4B5563] mt-1 max-w-xl">{settings.closed_message}</div>
+      )}
     </div>
   );
 }

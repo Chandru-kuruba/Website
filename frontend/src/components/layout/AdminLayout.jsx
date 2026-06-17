@@ -21,6 +21,8 @@ import {
   Stamp,
   Palette,
   Scale,
+  ListTodo,
+  ToggleRight,
   LogOut,
 } from "lucide-react";
 
@@ -29,6 +31,8 @@ const ITEMS = [
   { to: `${ADMIN_BASE}/leads`, label: "Leads", icon: Users },
   { to: `${ADMIN_BASE}/appointments`, label: "Appointments", icon: CalendarCheck },
   { to: `${ADMIN_BASE}/internships`, label: "Internships", icon: GraduationCap },
+  { to: `${ADMIN_BASE}/internship-settings`, label: "Application Window", icon: ToggleRight },
+  { to: `${ADMIN_BASE}/tasks`, label: "Tasks & Tracks", icon: ListTodo },
   { to: `${ADMIN_BASE}/whatsapp-groups`, label: "WhatsApp Groups", icon: MessageCircle },
   { to: `${ADMIN_BASE}/certificates`, label: "Certificates", icon: Award },
   { to: `${ADMIN_BASE}/certificate-template`, label: "Cert. Template", icon: Palette },

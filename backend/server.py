@@ -28,6 +28,7 @@ from app.routers.analytics import router as analytics_router
 from app.routers.legal import router as legal_router
 from app.routers.seo import router as seo_router
 from app.routers.health import router as health_router
+from app.routers.tasks import router as tasks_router
 
 from app.services.seed import seed_admin, seed_demo_content, seed_legal_pages
 from app.db import db
@@ -40,6 +41,7 @@ for r in (
     oauth_whatsapp_router, internships_router, certificates_router,
     payments_router, blog_router, templates_router, people_router,
     analytics_router, legal_router, seo_router, health_router,
+    tasks_router,
 ):
     app.include_router(r)
 

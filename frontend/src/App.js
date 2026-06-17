@@ -20,6 +20,7 @@ import Blog from "@/pages/public/Blog";
 import BlogPost from "@/pages/public/BlogPost";
 import About from "@/pages/public/About";
 import LegalPage from "@/pages/public/LegalPage";
+import Tasks from "@/pages/public/Tasks";
 import NotFound from "@/pages/NotFound";
 
 import AdminLogin from "@/pages/admin/Login";
@@ -27,6 +28,8 @@ import Dashboard from "@/pages/admin/Dashboard";
 import AdminLeads from "@/pages/admin/AdminLeads";
 import AdminAppointments from "@/pages/admin/AdminAppointments";
 import AdminInternships from "@/pages/admin/AdminInternships";
+import AdminInternshipSettings from "@/pages/admin/AdminInternshipSettings";
+import AdminTasks from "@/pages/admin/AdminTasks";
 import AdminCertificates from "@/pages/admin/AdminCertificates";
 import AdminCertificateTemplate from "@/pages/admin/AdminCertificateTemplate";
 import AdminOfferLetters from "@/pages/admin/AdminOfferLetters";
@@ -59,6 +62,7 @@ function App() {
             <Route path="/contact" element={<Contact />} />
             <Route path="/appointment" element={<Appointment />} />
             <Route path="/internships" element={<Internships />} />
+            <Route path="/tasks" element={<Tasks />} />
             <Route path="/verify-certificate" element={<VerifyCertificate />} />
             <Route path="/blog" element={<Blog />} />
             <Route path="/blog/:slug" element={<BlogPost />} />
@@ -83,6 +87,8 @@ function App() {
             <Route path="leads" element={<AdminLeads />} />
             <Route path="appointments" element={<AdminAppointments />} />
             <Route path="internships" element={<AdminInternships />} />
+            <Route path="internship-settings" element={<AdminInternshipSettings />} />
+            <Route path="tasks" element={<AdminTasks />} />
             <Route path="whatsapp-groups" element={<AdminWhatsAppGroups />} />
             <Route path="certificates" element={<AdminCertificates />} />
             <Route path="certificate-template" element={<AdminCertificateTemplate />} />

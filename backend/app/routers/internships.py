@@ -15,6 +15,15 @@ router = APIRouter(prefix="/api")
 
 @router.post("/internships/apply")
 async def apply_internship(payload: InternshipApplicationIn, request: Request):
+    # Gate by open/close window
+    settings = await db.internship_settings.find_one({"_id": "singleton"}, {"_id": 0}) or {}
+    if settings.get("is_open") is False:
+        raise HTTPException(
+            403,
+            settings.get("closed_message")
+            or "Applications are currently closed. Please check back soon.",
+        )
+
     ip = client_ip(request)
     if payload.website_url:
         logger.info(f"[HONEYPOT] blocked internship apply from {ip}")
