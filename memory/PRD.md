@@ -4,30 +4,51 @@
 Cloned from: https://github.com/Chandru-kuruba/Website/tree/4-push (branch: `4-push`)
 
 ## Status
-- Backend (FastAPI) running on :8001 via supervisor — startup OK, admin seeded, reminders loop started.
-- Frontend (React/CRA) running on :3000 via supervisor — home page renders with hero, marquee, cookies banner.
+- Backend (FastAPI on :8001) running via supervisor — admin seeded, reminders loop active, **email queue worker active**.
+- Frontend (React/CRA on :3000) running via supervisor.
 - MongoDB running locally; DB: `chand_web_tech`.
 
 ## Environment
-- `/app/backend/.env` — populated with exact values from the user's spec (Mongo, JWT, SMTP GoDaddy, Razorpay LIVE keys, Google OAuth, IPInfo, FRONTEND_URL).
-- `/app/frontend/.env` — `REACT_APP_BACKEND_URL=https://fourth-push-build.preview.emergentagent.com`, `REACT_APP_PUBLIC_SITE_URL=https://chandwebtechnology.com`.
+- `/app/backend/.env` — exact values from user (Mongo, JWT, GoDaddy SMTP, Razorpay LIVE keys, Google OAuth, IPInfo, FRONTEND_URL).
+- `/app/frontend/.env` — `REACT_APP_BACKEND_URL`, `REACT_APP_PUBLIC_SITE_URL`.
 
-## Setup steps performed
-1. Cloned repo into `/tmp/Website` and copied `backend/`, `frontend/`, `memory/`, `test_reports/`, `tests/`, `README.md`, `test_result.md` into `/app` (preserving `.git`/`.emergent`).
-2. Created `.env` files with provided values.
-3. `pip install --no-deps -r requirements.txt` (used `--no-deps` to bypass pinned-litellm conflict against emergentintegrations).
-4. `yarn install` in frontend.
-5. `supervisorctl restart backend frontend` — both RUNNING.
-
-## Admin credentials (from .env)
+## Admin credentials
 - Email: `admin@chandwebtech.com`
 - Password: `ChandAdmin@2026`
 
-## Notes
-- Razorpay credentials in `.env` are LIVE keys — any real payment flow will charge real money.
-- SMTP uses GoDaddy (`smtpout.secureserver.net:465` SSL).
-- Google OAuth redirect is set to `/api/oauth/calendar/callback` on the preview URL.
+## What's been implemented
 
-## Next Action Items
-- User can browse the site at https://fourth-push-build.preview.emergentagent.com.
-- If specific flows (auth, appointments, payments, internships, certificates) need verification, run end-to-end tests.
+### Iteration 1 — Initial clone & boot (2026-06-18)
+- Cloned `4-push` branch, installed deps (`pip install --no-deps` to bypass litellm pin), built `.env` files.
+- Both services running; homepage verified by screenshot.
+
+### Iteration 2 — Referral tracker + rate-limited email queue (2026-06-18)
+1. **Persistent email queue** (`/app/backend/app/services/email_queue.py`):
+   - **Client emails** → immediate (priority 0). Lead acks, quotes, appointments, payments, application acknowledgements.
+   - **Intern emails** → 30-sec delay (priority 1). Offer letters, certificates, task reminders, payout notifications.
+   - **Newsletter** → slow lane (priority 2), shares the intern daily bucket.
+   - 6-sec cooldown between every send.
+   - After 45 consecutive sends → 60-sec break.
+   - Daily caps (IST): **30 client + 470 intern/newsletter = 500/day**. Items deferred to next IST midnight on cap-hit.
+   - 3-attempt retry with backoff.
+   - Persisted in MongoDB `email_queue` collection; counters in `email_quota`.
+2. **Admin queue inspector**:
+   - `GET /api/admin/email-queue/stats` — caps, counters, queue status, rate-limit config.
+   - `GET /api/admin/email-queue/jobs?limit=N&status=...`
+3. **Referral tracker on `/tasks`** (intern dashboard):
+   - Share buttons: Copy / WhatsApp / LinkedIn / X-Twitter / Email — all with **UTM-tagged links** (`utm_source/medium/campaign/content`).
+   - `utm_breakdown` chips on the panel showing per-channel referral counts.
+4. **UTM persistence**:
+   - `InternshipApplicationIn` schema accepts `utm_source/medium/campaign/content`.
+   - `/internships?ref=<offer_id>&utm_*=...` form submission persists them on the application.
+   - `GET /api/referrals/stats` returns `utm_breakdown` dict so the intern sees channel attribution live.
+
+## Notes / Highlights
+- ⚠️ **Razorpay keys are LIVE** (`rzp_live_...`) — any payment is real money.
+- SMTP uses GoDaddy with the user's actual credentials. All emails are deliverable.
+- Pending tests recommend that the burst-break (60s sleep) doesn't yield to incoming higher-priority client emails. Acceptable for now per testing agent comments.
+
+## Backlog / P1
+- Surface the email queue dashboard inside the admin UI (only the API exists today; no React page yet).
+- (P2) Allow the burst-break to be interrupted by a fresh client email.
+- (P2) Show UTM breakdown on the AdminReferrals page too.

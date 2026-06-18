@@ -58,7 +58,8 @@ async def stats(offer_letter_id: str):
     apps = (
         await db.internship_applications.find(
             {"referred_by": offer_letter_id},
-            {"_id": 0, "name": 1, "email": 1, "domain": 1, "status": 1, "created_at": 1},
+            {"_id": 0, "name": 1, "email": 1, "domain": 1, "status": 1, "created_at": 1,
+             "utm_source": 1, "utm_medium": 1, "utm_campaign": 1, "utm_content": 1},
         )
         .sort("created_at", -1)
         .to_list(500)
