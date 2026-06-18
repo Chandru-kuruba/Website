@@ -29,6 +29,7 @@ from app.routers.legal import router as legal_router
 from app.routers.seo import router as seo_router
 from app.routers.health import router as health_router
 from app.routers.tasks import router as tasks_router
+from app.routers.newsletter import router as newsletter_router
 
 from app.services.seed import seed_admin, seed_demo_content, seed_legal_pages
 from app.services.reminders import reminders_loop
@@ -44,6 +45,7 @@ for r in (
     payments_router, blog_router, templates_router, people_router,
     analytics_router, legal_router, seo_router, health_router,
     tasks_router,
+    newsletter_router,
 ):
     app.include_router(r)
 

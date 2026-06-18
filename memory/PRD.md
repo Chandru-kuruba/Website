@@ -3,37 +3,43 @@
 ## Tech Stack
 FastAPI + Motor (Mongo) + React (CRA/craco) + Tailwind + shadcn/ui
 
-## Sessions
+## Session 6 (2026-06-18) — LinkedIn + Daily Reminders + Newsletter
 
-### Session 5 (2026-06-18) — Appointment Reminders + Reschedule
-**Backend**
-- New `app/services/reminders.py`: asyncio background loop (every 5 min) sends `24h-before` and `1h-before` reminder emails for confirmed appointments. Idempotent via `reminder_24h_sent` / `reminder_1h_sent` flags persisted in Mongo. Has a "missed window" catch-up branch so a restart never skips reminders.
-- Reminder loop kicked off from `server.py` `on_start` via `asyncio.create_task(reminders_loop())`.
-- Appointment booking now generates `reschedule_token` (UUID) + initialises reminder flags. Confirmation email (and both reminder emails) embed a yellow **"Reschedule this meeting"** CTA → `/reschedule/{token}`.
-- New endpoints:
-  - `GET /api/appointments/reschedule/{token}` → returns current appt (404 invalid, 410 past/cancelled)
-  - `POST /api/appointments/reschedule/{token}` → moves the slot, recreates Google Meet event (best-effort), resets reminder_*_sent flags, sends confirmation emails to client + admin
+### A. "Add to LinkedIn" button in Offer Letter email
+- `templates.py` build the official LinkedIn "Add to Profile" deep-link:
+  `https://www.linkedin.com/profile/add?startTask=CERTIFICATION_NAME&name=<Domain>%20Internship&organizationName=<COMPANY_NAME>&issueYear=&issueMonth=&expirationYear=&expirationMonth=&certId=<offer_id>&certUrl=<verify-url>`
+- Rendered as a blue LinkedIn-branded CTA inside the offer-letter email, alongside the PDF attachment
+- Also includes the intern's tasks portal URL with their offer ID hint
 
-**Frontend**
-- New public route `/reschedule/:token` (`Reschedule.jsx`): identity strip + date/timezone picker + slot grid + confirm flow, success state with new time
+### B. Daily task reminders to interns
+- Extended `app/services/reminders.py` with `_send_daily_task_reminders()` (added to the existing 5-min loop)
+- For every issued offer letter (active domain config), find the **lowest week** that has a task uploaded but NOT yet submitted by that intern → send a reminder
+- Tone varies by `days_since_task_opened`: Day 0 = "Start now!", Day 1 = "Complete today", Day 2+ = "Pending — submit ASAP"
+- Throttled via `task_reminder_log` collection: only 1 email per (intern, week) per ~20 hours
+- Verified end-to-end: 1st pass sends, 2nd pass throttled, submission stops emails for that week, W2 task opening triggers new reminder series
 
-**Verified**
-- 24h pass with curl + scripted appt @ +24h: `[REMINDERS] 24h pass sent 1 email(s)`, flag persisted
-- 1h pass: same, flag persisted
-- Reschedule end-to-end: booked → got token → GET → POST new slot → DB updated, flags reset, same-slot rejected, invalid token rejected
-- Screenshot of reschedule page confirms picker + preview + confirm CTA all functional
+### C. Newsletter system
+- **Backend** (`app/routers/newsletter.py`)
+  - `POST /api/newsletter/subscribe` (email, name?, subscriber_type=student|client|other, source) — honeypot + rate-limit
+  - `GET /api/newsletter/unsubscribe?token=...` (one-click)
+  - Admin: `GET /admin/newsletter/subscribers` (filters: type, include_unsubscribed), `/stats`, `DELETE`, `POST /broadcast` (audience: student|client|all, subject, body_html, optional cta), `/broadcasts` (history)
+  - Every broadcast email auto-appends unsubscribe footer
+- **Frontend**
+  - Public: `<NewsletterSignup />` component in PublicLayout footer with "I'm a Student / I'm a Client" toggle
+  - Public: `/unsubscribe?token=…` page (Unsubscribe.jsx)
+  - Admin: `/{admin}/newsletter` 3-tab page (Subscribers / Compose Broadcast / Broadcast History) with stats cards, CSV export, audience-targeted composer
+  - Sidebar entry: *Newsletter*
 
-## Earlier Sessions
-- S1: Repo bootstrap
-- S2: Open/Close internship applications + first task tracks (replaced in S3)
-- S3: Domain × Week task model
-- S4: Work submissions (ZIP-only) + admin Intern Works
+**Verified**: subscribe (student + client), re-subscribe idempotent, list/filter, broadcast→delivers, unsubscribe→toggles, stats reflect correctly.
+
+## Earlier sessions
+- S1 Bootstrap · S2 Open/Close (replaced) · S3 Domain×Week tasks · S4 Work submissions · S5 Appointment reminders+reschedule
 
 ## Test Credentials
 See `/app/memory/test_credentials.md`
 
 ## Backlog
-- Email intern on submission status change (status reflects, just no email yet)
-- Razorpay webhook signature (empty in env)
-- Production deploy to `chandwebtechnology.com`
-- Consider expiring reschedule tokens 24h after meeting end (currently only blocked when slot already passed)
+- Email intern on submission status change
+- Optional: broadcast send-progress streaming (currently fires-and-forgets via async)
+- Razorpay webhook secret empty
+- Production domain switch

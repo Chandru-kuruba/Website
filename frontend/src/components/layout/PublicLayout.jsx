@@ -4,6 +4,7 @@ import { COMPANY } from "../../lib/constants";
 import { useVisitorTracker } from "../../lib/tracker";
 import { ArrowUpRight, Menu, Mail, Clock } from "lucide-react";
 import CookieBanner from "../CookieBanner";
+import NewsletterSignup from "../NewsletterSignup";
 
 // Public header — only the 5 primary destinations.
 // Internships, Verify, Blog, Contact move to the footer.
@@ -158,6 +159,10 @@ export default function PublicLayout() {
             </ul>
             <div className="mt-4 text-xs text-white/40 font-mono-tag">{COMPANY.hours}</div>
             <a href={COMPANY.website} target="_blank" rel="noreferrer" className="mt-2 inline-flex text-xs text-white/40 font-mono-tag hover:text-white">{COMPANY.website} <ArrowUpRight className="w-3 h-3 ml-1" /></a>
+
+            <div className="mt-8 border-t border-white/10 pt-6">
+              <NewsletterSignup source="footer" />
+            </div>
           </div>
         </div>
 

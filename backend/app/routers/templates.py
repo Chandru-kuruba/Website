@@ -82,6 +82,40 @@ async def create_offer_letter(payload: OfferLetterIn, _: dict = Depends(require_
         )
 
     if payload.student_email:
+        # Build LinkedIn "Add to Profile" deep-link so students can add the internship
+        # offer straight onto their LinkedIn profile.
+        from urllib.parse import quote
+        from app.config import COMPANY_NAME, PUBLIC_SITE_URL
+        try:
+            iy, im, *_ = (payload.issue_date or "").split("-")
+            issue_year = int(iy) if iy else datetime.now(COMPANY_TZ).year
+            issue_month = int(im) if im else datetime.now(COMPANY_TZ).month
+        except Exception:
+            issue_year = datetime.now(COMPANY_TZ).year
+            issue_month = datetime.now(COMPANY_TZ).month
+        try:
+            ey, em, *_ = (payload.end_date or "").split("-")
+            exp_year = int(ey) if ey else None
+            exp_month = int(em) if em else None
+        except Exception:
+            exp_year, exp_month = None, None
+
+        li_params = {
+            "startTask": "CERTIFICATION_NAME",
+            "name": f"{payload.domain} Internship",
+            "organizationName": COMPANY_NAME or "Chand Web Technology",
+            "issueYear": str(issue_year),
+            "issueMonth": str(issue_month),
+            "certId": doc["offer_id"],
+            "certUrl": f"{(PUBLIC_SITE_URL or FRONTEND_URL or '').rstrip('/')}/verify-certificate?id={doc['offer_id']}",
+        }
+        if exp_year and exp_month:
+            li_params["expirationYear"] = str(exp_year)
+            li_params["expirationMonth"] = str(exp_month)
+        linkedin_url = "https://www.linkedin.com/profile/add?" + "&".join(
+            f"{k}={quote(str(v), safe='')}" for k, v in li_params.items()
+        )
+
         ol_html = (
             f"<p>Hi <b>{payload.student_name}</b>,</p>"
             f"<p>Congratulations! Your offer letter for the <b>{payload.domain}</b> internship at Chand Web Technology has been generated and is attached to this email as a PDF.</p>"
@@ -90,6 +124,14 @@ async def create_offer_letter(payload: OfferLetterIn, _: dict = Depends(require_
             f"<div style='font-family:Menlo,monospace;font-size:18px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{doc['offer_id']}</div>"
             f"</div>"
             f"<p>Please review the attached letter carefully. After accepting, your internship onboarding details will follow. We're excited to have you on the team.</p>"
+            f"<p style='margin-top:18px;'><b>Showcase this on LinkedIn 🎉</b><br/>Add this internship straight to your LinkedIn profile in one click:</p>"
+            f"<table role='presentation' cellspacing='0' cellpadding='0' border='0' style='margin:12px 0;'>"
+            f"  <tr><td style='background:#0A66C2;border-radius:2px;'>"
+            f"    <a href='{linkedin_url}' style='display:inline-block;padding:12px 22px;color:#ffffff;text-decoration:none;font-family:Helvetica,Arial,sans-serif;font-weight:700;font-size:14px;'>Add to LinkedIn Profile</a>"
+            f"  </td></tr>"
+            f"</table>"
+            f"<p style='color:#6b7280;font-size:12px;'>You can also access your week-wise tasks anytime at "
+            f"<a href='{(FRONTEND_URL or '').rstrip('/')}/tasks' style='color:#002FA7;'>{(FRONTEND_URL or '').rstrip('/')}/tasks</a> using this Offer ID.</p>"
         )
 
         attachments = []

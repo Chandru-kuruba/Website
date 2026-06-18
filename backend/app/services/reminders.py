@@ -134,6 +134,118 @@ async def _send_one(appt: dict, flag: str, when_label: str) -> int:
     return 1
 
 
+async def _send_daily_task_reminders() -> None:
+    """For every intern with an offer letter, find the LOWEST week that has a task
+    uploaded and is NOT yet submitted. If a task reminder hasn't been sent in the
+    last 20 hours, send one. Throttled so we never spam more than ~1/day per intern.
+    """
+    sent = 0
+    offers = await db.offer_letters.find({}, {"_id": 0}).to_list(10000)
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=20)
+
+    for offer in offers:
+        domain = (offer.get("domain") or "").strip()
+        email = (offer.get("student_email") or "").strip()
+        offer_id = offer.get("offer_id")
+        if not email or not domain or not offer_id:
+            continue
+        config = await db.domain_configs.find_one({"domain": domain})
+        if not config or not config.get("is_open"):
+            continue
+
+        # Tasks uploaded for this domain (week → task)
+        tasks_cur = db.tasks.find(
+            {"domain": domain}, {"_id": 0, "pdf_b64": 0}
+        ).sort("week_number", 1)
+        tasks = [t async for t in tasks_cur]
+        if not tasks:
+            continue
+
+        # Submissions by this intern
+        subs = await db.work_submissions.find(
+            {"offer_letter_id": offer_id}, {"_id": 0, "zip_b64": 0}
+        ).to_list(500)
+        submitted_weeks = {s["week_number"] for s in subs}
+
+        # Lowest pending week with a task available
+        pending_task = next((t for t in tasks if t["week_number"] not in submitted_weeks), None)
+        if not pending_task:
+            continue
+
+        week = pending_task["week_number"]
+        log = await db.task_reminder_log.find_one(
+            {"offer_letter_id": offer_id, "week_number": week}
+        )
+        if log:
+            try:
+                last = datetime.fromisoformat(log["last_sent_at"])
+                if last > cutoff:
+                    continue
+            except Exception:
+                pass
+
+        # Decide message tone: day 1 = "start", day 2+ = "complete"
+        try:
+            opened_at = datetime.fromisoformat(pending_task.get("created_at"))
+            days_since_open = max(0, (now - opened_at).days)
+        except Exception:
+            days_since_open = 0
+
+        if days_since_open == 0:
+            subject = f"Week {week} task is live — let's start, {offer.get('student_name', 'intern')}!"
+            opener_html = (
+                f"<p>Hi {offer.get('student_name') or 'there'},</p>"
+                f"<p>Great news — your <b>Week {week}</b> task for <b>{domain}</b> is now open. "
+                f"Open the brief below and start working on it today.</p>"
+            )
+        elif days_since_open == 1:
+            subject = f"Reminder · Complete Week {week} today"
+            opener_html = (
+                f"<p>Hi {offer.get('student_name') or 'there'},</p>"
+                f"<p>This is a friendly reminder — please complete your <b>Week {week}</b> task for <b>{domain}</b> today. "
+                f"Submitting early gives your mentor time to review.</p>"
+            )
+        else:
+            subject = f"Pending · Week {week} task still not submitted"
+            opener_html = (
+                f"<p>Hi {offer.get('student_name') or 'there'},</p>"
+                f"<p>Your <b>Week {week}</b> task is still pending submission. Please submit it as soon as possible to stay on track with your internship timeline.</p>"
+            )
+
+        tasks_url = f"{(FRONTEND_URL or '').rstrip('/')}/tasks"
+        body_html = (
+            opener_html
+            + "<div style='background:#f9fafb;border-left:3px solid #002FA7;padding:14px 18px;margin:14px 0;'>"
+            + "<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Task</div>"
+            + f"<div style='font-weight:700;color:#0A0A0A;margin-top:4px;'>Week {week} — {pending_task.get('title') or 'task'}</div>"
+            + (f"<div style='color:#4B5563;margin-top:4px;font-size:13px;'>{pending_task.get('description')}</div>" if pending_task.get('description') else "")
+            + "</div>"
+            + "<p style='margin-top:10px;'>Open your task portal, download the brief, and submit your work as a single <b>.zip</b> file.</p>"
+            + f"<p style='color:#6b7280;font-size:12px;'>Offer ID: <span style='font-family:Menlo,monospace;'>{offer_id}</span></p>"
+        )
+        send_email_async(
+            email,
+            subject,
+            render_email_template(
+                title=subject,
+                preheader=f"Week {week} task is pending for {domain}",
+                body_html=body_html,
+                cta_label="Open Task Portal",
+                cta_url=tasks_url,
+            ),
+        )
+        await db.task_reminder_log.update_one(
+            {"offer_letter_id": offer_id, "week_number": week},
+            {"$set": {"last_sent_at": now.isoformat()}},
+            upsert=True,
+        )
+        sent += 1
+
+    if sent:
+        logger.info(f"[REMINDERS] daily task reminders sent {sent} email(s)")
+
+
 async def reminders_loop() -> None:
     """Forever loop. Kicks off on app startup."""
     logger.info("[REMINDERS] background loop started")
@@ -141,6 +253,7 @@ async def reminders_loop() -> None:
         try:
             await _send_due_reminders(24, "reminder_24h_sent", "in 24 hours")
             await _send_due_reminders(1, "reminder_1h_sent", "in 1 hour")
+            await _send_daily_task_reminders()
         except Exception as e:
             logger.error(f"[REMINDERS] error in loop: {e}")
         await asyncio.sleep(SCAN_INTERVAL_SEC)

@@ -23,6 +23,7 @@ import {
   Scale,
   ListTodo,
   Inbox,
+  Send,
   ToggleRight,
   LogOut,
 } from "lucide-react";
@@ -35,6 +36,7 @@ const ITEMS = [
   { to: `${ADMIN_BASE}/internship-settings`, label: "Application Window", icon: ToggleRight },
   { to: `${ADMIN_BASE}/tasks`, label: "Tasks & Tracks", icon: ListTodo },
   { to: `${ADMIN_BASE}/intern-works`, label: "Intern Works", icon: Inbox },
+  { to: `${ADMIN_BASE}/newsletter`, label: "Newsletter", icon: Send },
   { to: `${ADMIN_BASE}/whatsapp-groups`, label: "WhatsApp Groups", icon: MessageCircle },
   { to: `${ADMIN_BASE}/certificates`, label: "Certificates", icon: Award },
   { to: `${ADMIN_BASE}/certificate-template`, label: "Cert. Template", icon: Palette },

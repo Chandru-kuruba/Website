@@ -22,6 +22,7 @@ import About from "@/pages/public/About";
 import LegalPage from "@/pages/public/LegalPage";
 import Tasks from "@/pages/public/Tasks";
 import Reschedule from "@/pages/public/Reschedule";
+import Unsubscribe from "@/pages/public/Unsubscribe";
 import NotFound from "@/pages/NotFound";
 
 import AdminLogin from "@/pages/admin/Login";
@@ -32,6 +33,7 @@ import AdminInternships from "@/pages/admin/AdminInternships";
 import AdminInternshipSettings from "@/pages/admin/AdminInternshipSettings";
 import AdminTasks from "@/pages/admin/AdminTasks";
 import AdminInternWorks from "@/pages/admin/AdminInternWorks";
+import AdminNewsletter from "@/pages/admin/AdminNewsletter";
 import AdminCertificates from "@/pages/admin/AdminCertificates";
 import AdminCertificateTemplate from "@/pages/admin/AdminCertificateTemplate";
 import AdminOfferLetters from "@/pages/admin/AdminOfferLetters";
@@ -66,6 +68,7 @@ function App() {
             <Route path="/internships" element={<Internships />} />
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/reschedule/:token" element={<Reschedule />} />
+            <Route path="/unsubscribe" element={<Unsubscribe />} />
             <Route path="/verify-certificate" element={<VerifyCertificate />} />
             <Route path="/blog" element={<Blog />} />
             <Route path="/blog/:slug" element={<BlogPost />} />
@@ -93,6 +96,7 @@ function App() {
             <Route path="internship-settings" element={<AdminInternshipSettings />} />
             <Route path="tasks" element={<AdminTasks />} />
             <Route path="intern-works" element={<AdminInternWorks />} />
+            <Route path="newsletter" element={<AdminNewsletter />} />
             <Route path="whatsapp-groups" element={<AdminWhatsAppGroups />} />
             <Route path="certificates" element={<AdminCertificates />} />
             <Route path="certificate-template" element={<AdminCertificateTemplate />} />
