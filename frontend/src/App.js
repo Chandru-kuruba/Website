@@ -34,6 +34,7 @@ import AdminInternshipSettings from "@/pages/admin/AdminInternshipSettings";
 import AdminTasks from "@/pages/admin/AdminTasks";
 import AdminInternWorks from "@/pages/admin/AdminInternWorks";
 import AdminNewsletter from "@/pages/admin/AdminNewsletter";
+import AdminPaymentsWebhook from "@/pages/admin/AdminPaymentsWebhook";
 import AdminCertificates from "@/pages/admin/AdminCertificates";
 import AdminCertificateTemplate from "@/pages/admin/AdminCertificateTemplate";
 import AdminOfferLetters from "@/pages/admin/AdminOfferLetters";
@@ -97,6 +98,7 @@ function App() {
             <Route path="tasks" element={<AdminTasks />} />
             <Route path="intern-works" element={<AdminInternWorks />} />
             <Route path="newsletter" element={<AdminNewsletter />} />
+            <Route path="payments-webhook" element={<AdminPaymentsWebhook />} />
             <Route path="whatsapp-groups" element={<AdminWhatsAppGroups />} />
             <Route path="certificates" element={<AdminCertificates />} />
             <Route path="certificate-template" element={<AdminCertificateTemplate />} />

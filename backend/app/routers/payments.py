@@ -15,6 +15,8 @@ from app.services.email import render_email_template, send_email_async
 from app.services.helpers import now_utc
 from app.services.pdf import build_certificate_pdf
 from app.routers.certificates import get_cert_pricing
+from app.services.security import require_admin
+from fastapi import Depends
 
 router = APIRouter(prefix="/api")
 
@@ -212,4 +214,30 @@ async def razorpay_webhook(request: Request):
         logger.error(f"[RZP-WEBHOOK] handler error for {event_name}: {e}")
 
     logger.info(f"[RZP-WEBHOOK] processed event '{event_name}' (id={event_id})")
-    return {"received": True, "event": event_name}
+
+
+@router.get("/admin/payments/webhook-events")
+async def admin_list_webhook_events(_: dict = Depends(require_admin)):
+    rows = (
+        await db.webhook_events.find({}, {"_id": 1, "event": 1, "received_at": 1})
+        .sort("received_at", -1)
+        .to_list(200)
+    )
+    return [{"id": r.get("_id"), "event": r.get("event"), "received_at": r.get("received_at")} for r in rows]
+
+
+@router.get("/admin/payments/webhook-status")
+async def admin_webhook_status(_: dict = Depends(require_admin)):
+    total = await db.webhook_events.count_documents({})
+    by_event = await db.webhook_events.aggregate([
+        {"$group": {"_id": "$event", "n": {"$sum": 1}}},
+        {"$sort": {"n": -1}},
+    ]).to_list(20)
+    last = await db.webhook_events.find_one({}, sort=[("received_at", -1)])
+    return {
+        "secret_configured": bool(RAZORPAY_WEBHOOK_SECRET),
+        "total_events": total,
+        "by_event": {r["_id"]: r["n"] for r in by_event},
+        "last_received_at": last.get("received_at") if last else None,
+        "webhook_url": f"{FRONTEND_URL}/api/payments/webhook" if FRONTEND_URL else "/api/payments/webhook",
+    }
