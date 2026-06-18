@@ -11,7 +11,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.db import db
+from app.db import db, logger
 from app.services.helpers import now_utc
 from app.services.security import require_admin
 
@@ -159,33 +159,149 @@ async def admin_list(_: dict = Depends(require_admin)):
 
 @router.get("/admin/referrals/leaderboard")
 async def admin_leaderboard(_: dict = Depends(require_admin)):
+    """Leaderboard of referrers. Now sourced from `referral_payouts` so a referral
+    only counts when the referred student has actually paid for their certificate.
+
+    For each referrer:
+      - completed_referrals  → count of paid certificates (this is the "total" the
+        user wanted to see — only counted after payment).
+      - total_payout_pending → ₹ pending to be paid
+      - total_payout_paid    → ₹ already paid out
+    """
     pipeline = [
-        {"$match": {"referred_by": {"$exists": True, "$nin": [None, ""]}}},
         {"$group": {
-            "_id": "$referred_by",
-            "total": {"$sum": 1},
-            "approved": {"$sum": {"$cond": [{"$eq": ["$status", "approved"]}, 1, 0]}},
+            "_id": "$referrer_offer_id",
+            "completed_referrals": {"$sum": 1},
+            "total_pending": {
+                "$sum": {"$cond": [{"$eq": ["$payout_status", "pending"]}, "$payout_amount_inr", 0]}
+            },
+            "total_paid": {
+                "$sum": {"$cond": [{"$eq": ["$payout_status", "paid"]}, "$payout_amount_inr", 0]}
+            },
             "last_at": {"$max": "$created_at"},
         }},
-        {"$sort": {"total": -1, "last_at": -1}},
+        {"$sort": {"completed_referrals": -1, "last_at": -1}},
         {"$limit": 100},
     ]
-    rows = await db.internship_applications.aggregate(pipeline).to_list(200)
+    rows = await db.referral_payouts.aggregate(pipeline).to_list(200)
     ids = [r["_id"] for r in rows]
-    refs_cursor = db.offer_letters.find({"offer_id": {"$in": ids}}, {"_id": 0})
+
+    # Also include referrers who have applications-in-flight (referred but not yet paid)
+    pipeline_pipeline = [
+        {"$match": {"referred_by": {"$exists": True, "$nin": [None, ""]}}},
+        {"$group": {"_id": "$referred_by", "total_referrals": {"$sum": 1}}},
+    ]
+    flight_rows = await db.internship_applications.aggregate(pipeline_pipeline).to_list(500)
+    flight_map = {r["_id"]: r["total_referrals"] for r in flight_rows}
+    all_ids = list({*ids, *flight_map.keys()})
+
+    refs_cursor = db.offer_letters.find({"offer_id": {"$in": all_ids}}, {"_id": 0})
     refs = {r["offer_id"]: r async for r in refs_cursor}
+    row_map = {r["_id"]: r for r in rows}
+
     out = []
-    for r in rows:
-        ref = refs.get(r["_id"]) or {}
+    for oid in all_ids:
+        ref = refs.get(oid) or {}
+        r = row_map.get(oid) or {}
         out.append({
-            "offer_id": r["_id"],
+            "offer_id": oid,
             "referrer_name": ref.get("student_name"),
             "referrer_domain": ref.get("domain"),
             "referrer_email": ref.get("student_email"),
             "upi_id": ref.get("upi_id"),
             "can_refer": bool(ref.get("can_refer")),
-            "total_referrals": r["total"],
-            "approved_referrals": r["approved"],
-            "last_referral_at": r["last_at"],
+            "total_referrals": flight_map.get(oid, 0),         # how many applied
+            "completed_referrals": r.get("completed_referrals", 0),  # how many paid
+            "total_pending_inr": float(r.get("total_pending") or 0),
+            "total_paid_inr": float(r.get("total_paid") or 0),
+            "last_referral_at": r.get("last_at"),
         })
+    out.sort(key=lambda x: (x["completed_referrals"], x["total_referrals"]), reverse=True)
     return out
+
+
+@router.get("/admin/referral-payouts")
+async def admin_list_payouts(
+    status: Optional[str] = None, _: dict = Depends(require_admin)
+):
+    """All referral payout entries (one row per paid certificate that came via a referral)."""
+    q: dict = {}
+    if status in ("pending", "paid"):
+        q["payout_status"] = status
+    rows = await db.referral_payouts.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    # Also return totals
+    agg = await db.referral_payouts.aggregate([
+        {"$group": {
+            "_id": "$payout_status",
+            "amount": {"$sum": "$payout_amount_inr"},
+            "count": {"$sum": 1},
+        }},
+    ]).to_list(10)
+    totals = {a["_id"]: {"amount": float(a["amount"] or 0), "count": int(a["count"] or 0)} for a in agg}
+    return {
+        "payouts": rows,
+        "totals": {
+            "pending_amount_inr": totals.get("pending", {}).get("amount", 0.0),
+            "pending_count": totals.get("pending", {}).get("count", 0),
+            "paid_amount_inr": totals.get("paid", {}).get("amount", 0.0),
+            "paid_count": totals.get("paid", {}).get("count", 0),
+        },
+    }
+
+
+@router.put("/admin/referral-payouts/{payout_id}/mark-paid")
+async def admin_mark_payout_paid(
+    payout_id: str, admin: dict = Depends(require_admin)
+):
+    """Marks the payout as paid + emails the referrer with confirmation."""
+    payout = await db.referral_payouts.find_one({"id": payout_id})
+    if not payout:
+        raise HTTPException(404, "Payout not found")
+    if payout.get("payout_status") == "paid":
+        return {"ok": True, "already_paid": True}
+
+    now = now_utc().isoformat()
+    await db.referral_payouts.update_one(
+        {"id": payout_id},
+        {"$set": {
+            "payout_status": "paid",
+            "paid_at": now,
+            "paid_marked_by": admin.get("email"),
+        }},
+    )
+
+    # Notify the referrer
+    if payout.get("referrer_email"):
+        try:
+            from app.config import FRONTEND_URL as _FRONT
+            from app.services.email import render_email_template, send_email_async
+            amount_str = f"₹{payout.get('payout_amount_inr'):.2f}"
+            cert_id = payout.get("certificate_id")
+            referred_name = payout.get("referred_name") or "your referral"
+            upi_id = payout.get("referrer_upi_id") or "(no UPI saved)"
+            body_html = (
+                f"<p>Hi {payout.get('referrer_name') or 'there'},</p>"
+                f"<p>Great news — your <b>{amount_str}</b> referral payout has just been sent to your UPI.</p>"
+                f"<div style='background:#f0fdf4;border-left:3px solid #16a34a;padding:14px 18px;margin:14px 0;'>"
+                f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#15803d;'>Payout</div>"
+                f"<div style='font-family:Menlo,monospace;font-size:20px;font-weight:700;color:#0A0A0A;margin-top:4px;'>{amount_str}</div>"
+                f"<div style='font-size:12px;color:#475569;margin-top:6px;'>For referring <b>{referred_name}</b> · Certificate {cert_id}</div>"
+                f"<div style='font-size:12px;color:#475569;margin-top:4px;'>Sent to UPI: <b style='font-family:Menlo,monospace;'>{upi_id}</b></div>"
+                f"</div>"
+                f"<p>Thank you for spreading the word about Chand Web Technology. Keep referring — every successful completion = 10% of the certificate fee.</p>"
+            )
+            send_email_async(
+                payout["referrer_email"],
+                f"Your ₹{payout.get('payout_amount_inr'):.0f} referral payout has been sent",
+                render_email_template(
+                    title="Referral payout sent",
+                    preheader=f"You've earned {amount_str} for referring {referred_name}",
+                    body_html=body_html,
+                    cta_label="See your referrals",
+                    cta_url=f"{(_FRONT or '').rstrip('/')}/tasks",
+                ),
+            )
+        except Exception as e:
+            logger.error(f"[PAYOUT] notify referrer email failed: {e}")
+
+    return {"ok": True, "paid_at": now, "payout_id": payout_id}

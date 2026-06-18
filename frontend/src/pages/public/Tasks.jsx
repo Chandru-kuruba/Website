@@ -219,6 +219,10 @@ function ReferralPanel({ offerId, stats, onSaved }) {
   const [savingUpi, setSavingUpi] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  // Count only "completed" referrals (paid certs) toward the visible total.
+  const completedCount = (stats.items || []).filter(
+    (r) => r.status === "approved" || r.status === "certificate_issued"
+  ).length;
   const shareUrl = `${window.location.origin}/internships?ref=${encodeURIComponent(offerId)}`;
   const shareText = `Apply to a paid mentored remote internship at Chand Web Technology using my referral link:`;
 
@@ -271,8 +275,9 @@ function ReferralPanel({ offerId, stats, onSaved }) {
           </p>
         </div>
         <div className="bg-[#0A0A0A] text-white px-4 py-3" data-testid="ref-count">
-          <div className="text-[10px] uppercase tracking-widest text-white/40 font-mono-tag">Referrals</div>
-          <div className="font-display text-2xl font-bold mt-0.5 text-[#FFD43B]">{stats.total_referrals}</div>
+          <div className="text-[10px] uppercase tracking-widest text-white/40 font-mono-tag">Successful</div>
+          <div className="font-display text-2xl font-bold mt-0.5 text-[#FFD43B]">{completedCount}<span className="text-white/40 text-sm font-normal"> / {stats.total_referrals}</span></div>
+          <div className="text-[9px] text-white/40 mt-0.5">paid certificates</div>
         </div>
       </div>
 

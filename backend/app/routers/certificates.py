@@ -140,6 +140,17 @@ async def create_certificate(payload: CertificateIn, _: dict = Depends(require_a
     doc["currency"] = pricing["currency"]
     if offer:
         doc.setdefault("application_id", offer.get("application_id"))
+    # Copy referral source from the originating application so payouts can be
+    # generated when the certificate is paid.
+    target_app_id_pre = doc.get("application_id")
+    if target_app_id_pre:
+        src_app = await db.internship_applications.find_one(
+            {"application_id": target_app_id_pre},
+            {"_id": 0, "referred_by": 1, "referrer_name": 1, "referrer_domain": 1},
+        )
+        if src_app and src_app.get("referred_by"):
+            doc["referred_by"] = src_app["referred_by"]
+            doc["referrer_name"] = src_app.get("referrer_name")
     await db.certificates.insert_one(doc)
 
     target_app_id = doc.get("application_id")

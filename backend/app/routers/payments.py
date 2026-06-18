@@ -12,13 +12,61 @@ from app.config import (
 from app.db import db, logger
 from app.schemas import PaymentOrderIn, PaymentVerifyIn
 from app.services.email import render_email_template, send_email_async
-from app.services.helpers import now_utc
+from app.services.helpers import new_id, now_utc
 from app.services.pdf import build_certificate_pdf
 from app.routers.certificates import get_cert_pricing
 from app.services.security import require_admin
 from fastapi import Depends
 
 router = APIRouter(prefix="/api")
+
+
+PAYOUT_PERCENT = 10  # 10% of certificate fee
+
+
+async def _create_referral_payout_for_cert(cert_id_str: str) -> None:
+    """Idempotently create a `referral_payouts` doc for the referrer of a paid
+    certificate. Called from `verify_payment` and the webhook handler.
+    """
+    cert = await db.certificates.find_one({"id": cert_id_str})
+    if not cert or not cert.get("paid"):
+        return
+    ref_offer_id = (cert.get("referred_by") or "").strip()
+    if not ref_offer_id:
+        return
+    # Avoid duplicate payouts for the same certificate
+    existing = await db.referral_payouts.find_one({"certificate_id": cert.get("certificate_id")})
+    if existing:
+        return
+    ref_offer = await db.offer_letters.find_one({"offer_id": ref_offer_id})
+    if not ref_offer:
+        return
+    cert_amount = int(cert.get("amount_inr") or 0)
+    payout_amount = round(cert_amount * PAYOUT_PERCENT / 100.0, 2)
+    doc = {
+        "id": new_id(),
+        "referrer_offer_id": ref_offer_id,
+        "referrer_name": ref_offer.get("student_name"),
+        "referrer_email": ref_offer.get("student_email"),
+        "referrer_upi_id": ref_offer.get("upi_id") or "",
+        "referred_name": cert.get("student_name"),
+        "referred_email": cert.get("student_email"),
+        "referred_domain": cert.get("domain"),
+        "certificate_id": cert.get("certificate_id"),
+        "certificate_amount_inr": cert_amount,
+        "payout_amount_inr": payout_amount,
+        "payout_percent": PAYOUT_PERCENT,
+        "payout_status": "pending",  # pending | paid
+        "currency": cert.get("currency") or "INR",
+        "created_at": now_utc().isoformat(),
+        "paid_at": None,
+        "paid_marked_by": None,
+    }
+    await db.referral_payouts.insert_one(doc)
+    logger.info(
+        f"[PAYOUT] created pending payout {doc['id']} for referrer "
+        f"{ref_offer_id} from cert {doc['certificate_id']} amount ₹{payout_amount}"
+    )
 
 
 @router.post("/payments/create-order")
@@ -86,6 +134,12 @@ async def verify_payment(payload: PaymentVerifyIn):
             }
         },
     )
+
+    # Generate the 10% referral payout entry if this cert came in via a referral.
+    try:
+        await _create_referral_payout_for_cert(cert["id"])
+    except Exception as e:
+        logger.error(f"[PAYOUT] failed to create payout for cert {cert.get('certificate_id')}: {e}")
 
     if cert.get("student_email"):
         cert_html = (
@@ -185,6 +239,15 @@ async def razorpay_webhook(request: Request):
                     "last_webhook_event": event_name,
                 }},
             )
+            # Generate referral payout if this cert came in via a referral.
+            try:
+                paid_cert = await db.certificates.find_one(
+                    {"certificate_id": cert_id}, {"id": 1, "_id": 0}
+                )
+                if paid_cert and paid_cert.get("id"):
+                    await _create_referral_payout_for_cert(paid_cert["id"])
+            except Exception as e:
+                logger.error(f"[PAYOUT] webhook payout creation failed: {e}")
         elif event_name == "payment.failed" and cert_id:
             await db.certificates.update_one(
                 {"certificate_id": cert_id},

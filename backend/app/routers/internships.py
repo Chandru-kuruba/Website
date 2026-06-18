@@ -42,12 +42,15 @@ async def apply_internship(payload: InternshipApplicationIn, request: Request):
     ref_code = (doc.get("referred_by") or "").strip()
     if ref_code:
         ref_offer = await db.offer_letters.find_one({"offer_id": ref_code}, {"_id": 0})
-        if ref_offer:
+        if ref_offer and ref_offer.get("can_refer"):
             doc["referred_by"] = ref_code
             doc["referrer_name"] = ref_offer.get("student_name")
             doc["referrer_domain"] = ref_offer.get("domain")
+            # Auto-approve applications that came through an enabled referral link
+            doc["status"] = "approved"
+            doc["auto_approved_via_referral"] = True
         else:
-            doc.pop("referred_by", None)  # silently drop bad codes (no error to the applicant)
+            doc.pop("referred_by", None)  # silently drop bad/disabled codes
     else:
         doc.pop("referred_by", None)
 
