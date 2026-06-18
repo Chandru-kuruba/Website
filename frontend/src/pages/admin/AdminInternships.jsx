@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { toast } from "sonner";
 import { Download, FileText } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
-import ExportMenu from "../../components/ExportMenu";
+import SelectionExportBar, { SelectAllCheckbox, RowCheckbox } from "../../components/SelectionExportBar";
+import { useRowSelection } from "../../hooks/useRowSelection";
 
 const STATUSES = ["pending", "shortlisted", "accepted", "rejected", "completed", "offer_issued", "certificate_issued"];
 
@@ -32,14 +33,10 @@ const COLUMNS = [
 
 export default function AdminInternships() {
   const [rows, setRows] = useState([]);
-  const [selected, setSelected] = useState(() => new Set());
   const tableRef = useRef(null);
+  const sel = useRowSelection(rows);
 
-  const load = () => api.get("/admin/internships").then(({ data }) => {
-    setRows(data);
-    // prune selection of any rows that no longer exist
-    setSelected((prev) => new Set([...prev].filter((id) => data.some((r) => r.id === id))));
-  }).catch(() => {});
+  const load = () => api.get("/admin/internships").then(({ data }) => setRows(data)).catch(() => {});
   useEffect(() => { load(); }, []);
 
   const update = async (id, status) => {
@@ -47,19 +44,6 @@ export default function AdminInternships() {
     toast.success("Updated");
     load();
   };
-
-  const toggleOne = (id) => setSelected((p) => {
-    const n = new Set(p);
-    n.has(id) ? n.delete(id) : n.add(id);
-    return n;
-  });
-  const toggleAll = () => setSelected((p) => p.size === rows.length ? new Set() : new Set(rows.map((r) => r.id)));
-  const clearSel = () => setSelected(new Set());
-
-  const exportData = useMemo(
-    () => (selected.size > 0 ? rows.filter((r) => selected.has(r.id)) : rows),
-    [rows, selected]
-  );
 
   const downloadResume = async (r) => {
     const aid = r.application_id || r.id;
@@ -76,26 +60,15 @@ export default function AdminInternships() {
     }
   };
 
-  const allChecked = rows.length > 0 && selected.size === rows.length;
-  const someChecked = selected.size > 0 && !allChecked;
-
   return (
     <div className="p-8" data-testid="admin-internships">
       <div className="flex items-end justify-between gap-3 flex-wrap">
         <AdminHeader title="Internship Applications" tag="Program" subtitle="Inbound student applications across all domains." />
-        <div className="mb-8 flex items-center gap-3">
-          {selected.size > 0 && (
-            <div className="text-xs font-mono text-white/70 inline-flex items-center gap-2" data-testid="intern-selection-info">
-              <span className="bg-[#FFD43B] text-[#0A0A0A] px-2 py-0.5 font-bold">{selected.size}</span>
-              selected
-              <button onClick={clearSel} data-testid="intern-selection-clear"
-                className="ml-1 underline hover:text-white">clear</button>
-            </div>
-          )}
-          <ExportMenu
-            data={exportData}
+        <div className="mb-8">
+          <SelectionExportBar
+            sel={sel}
             columns={COLUMNS}
-            filename={selected.size > 0 ? `internships_selected_${selected.size}` : "internship_applications"}
+            filename="internship_applications"
             elementRef={tableRef}
             testid="intern-export"
           />
@@ -106,17 +79,7 @@ export default function AdminInternships() {
         <table className="w-full text-sm" data-testid="internships-table">
           <thead className="bg-white/5">
             <tr>
-              <Th className="w-10">
-                <input
-                  type="checkbox"
-                  checked={allChecked}
-                  ref={(el) => { if (el) el.indeterminate = someChecked; }}
-                  onChange={toggleAll}
-                  data-testid="intern-select-all"
-                  className="accent-[#FFD43B] cursor-pointer"
-                  aria-label="Select all"
-                />
-              </Th>
+              <Th className="w-10"><SelectAllCheckbox sel={sel} testid="intern-select-all" /></Th>
               <Th>App ID</Th><Th>Name</Th><Th>Email</Th><Th>Domain</Th><Th>College</Th><Th>Year</Th>
               <Th>Heard from</Th><Th>Resume</Th><Th>Status</Th>
             </tr>
@@ -125,19 +88,10 @@ export default function AdminInternships() {
             {rows.length === 0 && <tr><td colSpan={10} className="p-6 text-center text-white/40 font-mono-tag">No applications yet.</td></tr>}
             {rows.map((r) => (
               <tr key={r.id}
-                className={`border-t border-white/10 ${selected.has(r.id) ? "bg-[#FFD43B]/[0.06]" : "hover:bg-white/[0.02]"}`}
+                className={`border-t border-white/10 ${sel.has(r.id) ? "bg-[#FFD43B]/[0.06]" : "hover:bg-white/[0.02]"}`}
                 data-testid={`intern-row-${r.id}`}
               >
-                <Td>
-                  <input
-                    type="checkbox"
-                    checked={selected.has(r.id)}
-                    onChange={() => toggleOne(r.id)}
-                    data-testid={`intern-select-${r.id}`}
-                    className="accent-[#FFD43B] cursor-pointer"
-                    aria-label={`Select ${r.application_id}`}
-                  />
-                </Td>
+                <Td><RowCheckbox sel={sel} id={r.id} testid={`intern-select-${r.id}`} /></Td>
                 <Td className="font-mono-tag text-xs text-[#E53935]">{r.application_id}</Td>
                 <Td>{r.name}</Td>
                 <Td className="text-xs">{r.email}</Td>

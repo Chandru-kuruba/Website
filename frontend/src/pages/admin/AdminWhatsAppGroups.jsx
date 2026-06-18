@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import { Trash2, Plus, ExternalLink, Search } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import { INTERNSHIP_GROUPS } from "../../lib/constants";
-import ExportMenu from "../../components/ExportMenu";
+import SelectionExportBar, { SelectAllCheckbox, RowCheckbox } from "../../components/SelectionExportBar";
+import { useRowSelection } from "../../hooks/useRowSelection";
 
 const COLUMNS = [
   { key: "domain", label: "Domain" },
@@ -58,13 +59,14 @@ export default function AdminWhatsAppGroups() {
   const visible = filter
     ? rows.filter((r) => (r.domain + (r.note || "") + r.group_link).toLowerCase().includes(filter.toLowerCase()))
     : rows;
+  const sel = useRowSelection(visible);
 
   return (
     <div className="p-8" data-testid="admin-whatsapp">
       <div className="flex items-end justify-between flex-wrap gap-3">
         <AdminHeader title="WhatsApp Groups" tag="Per-domain links" subtitle="Each domain gets its own WhatsApp group. The link is auto-included in the application confirmation email." />
         <div className="mb-8 flex items-center gap-2">
-          <ExportMenu data={rows} columns={COLUMNS} filename="whatsapp_groups" elementRef={tableRef} testid="wa-export" />
+          <SelectionExportBar sel={sel} columns={COLUMNS} filename="whatsapp_groups" elementRef={tableRef} testid="wa-export" />
           <button data-testid="wa-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#25D366] text-white px-4 py-2 text-sm hover:bg-[#1da851] transition-colors duration-200">
             <Plus className="w-4 h-4" /> New
           </button>
@@ -110,12 +112,16 @@ export default function AdminWhatsAppGroups() {
           </div>
           <table className="w-full text-sm" data-testid="wa-table">
             <thead className="bg-white/5">
-              <tr><Th>Domain</Th><Th>Link</Th><Th>Note</Th><Th>Created</Th><Th></Th></tr>
+              <tr>
+                <Th className="w-10"><SelectAllCheckbox sel={sel} testid="wa-select-all" /></Th>
+                <Th>Domain</Th><Th>Link</Th><Th>Note</Th><Th>Created</Th><Th></Th>
+              </tr>
             </thead>
             <tbody>
-              {visible.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-white/40 font-mono-tag">No groups yet — add one above.</td></tr>}
+              {visible.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-white/40 font-mono-tag">No groups yet — add one above.</td></tr>}
               {visible.map((g) => (
-                <tr key={g.id} className="border-t border-white/10" data-testid={`wa-row-${g.id}`}>
+                <tr key={g.id} className={`border-t border-white/10 ${sel.has(g.id) ? "bg-[#FFD43B]/[0.06]" : ""}`} data-testid={`wa-row-${g.id}`}>
+                  <Td><RowCheckbox sel={sel} id={g.id} testid={`wa-select-${g.id}`} /></Td>
                   <Td className="font-medium">{g.domain}</Td>
                   <Td>
                     <a href={g.group_link} target="_blank" rel="noreferrer" className="text-[#25D366] hover:text-[#1da851] text-xs font-mono-tag inline-flex items-center gap-1 break-all">
@@ -150,7 +156,7 @@ export default function AdminWhatsAppGroups() {
   );
 }
 
-const Th = ({ children }) => <th className="text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3 whitespace-nowrap">{children}</th>;
+const Th = ({ children, className = "" }) => <th className={`text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3 whitespace-nowrap ${className}`}>{children}</th>;
 const Td = ({ children, className = "" }) => <td className={`px-4 py-3 ${className}`}>{children}</td>;
 function In({ label, type = "text", value, onChange, testid, required, placeholder }) {
   return (

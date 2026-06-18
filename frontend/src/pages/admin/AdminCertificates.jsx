@@ -6,6 +6,8 @@ import AdminHeader from "./_AdminHeader";
 import { INTERNSHIP_DOMAINS } from "../../lib/constants";
 import DocPrintPreview from "../../components/DocPrintPreview";
 import ExportMenu from "../../components/ExportMenu";
+import SelectionExportBar, { SelectAllCheckbox, RowCheckbox } from "../../components/SelectionExportBar";
+import { useRowSelection } from "../../hooks/useRowSelection";
 
 const EXPORT_COLUMNS = [
   { key: "certificate_id", label: "Certificate ID" },
@@ -51,6 +53,7 @@ export default function AdminCertificates() {
   const [templateSvg, setTemplateSvg] = useState("");
   const [templatePages, setTemplatePages] = useState([]);
   const tableRef = useRef(null);
+  const sel = useRowSelection(rows);
 
   const load = async () => {
     const [certsRes, offersRes] = await Promise.all([
@@ -169,7 +172,7 @@ export default function AdminCertificates() {
       <div className="flex items-end justify-between flex-wrap gap-3">
         <AdminHeader title="Certificates" tag="Issue & Verify" subtitle="Generate verifiable certificates. Link them to internship applications to reuse the same ID." />
         <div className="mb-8 flex items-center gap-2">
-          <ExportMenu data={rows} columns={EXPORT_COLUMNS} filename="certificates" elementRef={tableRef} testid="cert-export" />
+          <SelectionExportBar sel={sel} columns={EXPORT_COLUMNS} filename="certificates" elementRef={tableRef} testid="cert-export" />
           <button data-testid="cert-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200">
             <Plus className="w-4 h-4" /> New
           </button>
@@ -277,12 +280,16 @@ export default function AdminCertificates() {
       <div ref={tableRef} className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
         <table className="w-full text-sm" data-testid="cert-table">
           <thead className="bg-white/5">
-            <tr><Th>Cert ID</Th><Th>Student</Th><Th>Domain</Th><Th>Status</Th><Th>Extras</Th><Th></Th></tr>
+            <tr>
+              <Th className="w-10"><SelectAllCheckbox sel={sel} testid="cert-select-all" /></Th>
+              <Th>Cert ID</Th><Th>Student</Th><Th>Domain</Th><Th>Status</Th><Th>Extras</Th><Th></Th>
+            </tr>
           </thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-white/40 font-mono-tag">No certificates yet.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={7} className="p-6 text-center text-white/40 font-mono-tag">No certificates yet.</td></tr>}
             {rows.map((c) => (
-              <tr key={c.id} className="border-t border-white/10" data-testid={`cert-row-${c.id}`}>
+              <tr key={c.id} className={`border-t border-white/10 ${sel.has(c.id) ? "bg-[#FFD43B]/[0.06]" : ""}`} data-testid={`cert-row-${c.id}`}>
+                <Td><RowCheckbox sel={sel} id={c.id} testid={`cert-select-${c.id}`} /></Td>
                 <Td className="font-mono-tag text-[#E53935]">{c.certificate_id}</Td>
                 <Td>{c.student_name}</Td>
                 <Td>{c.domain}</Td>
@@ -352,7 +359,7 @@ export default function AdminCertificates() {
   );
 }
 
-const Th = ({ children }) => <th className="text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3">{children}</th>;
+const Th = ({ children, className = "" }) => <th className={`text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3 ${className}`}>{children}</th>;
 const Td = ({ children, className = "" }) => <td className={`px-4 py-3 ${className}`}>{children}</td>;
 function In({ label, type = "text", value, onChange, testid, required }) {
   return (

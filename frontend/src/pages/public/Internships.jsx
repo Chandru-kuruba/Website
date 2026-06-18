@@ -161,10 +161,9 @@ export default function Internships() {
 
           <div className="md:col-span-2">
             <label className="text-xs font-mono-tag uppercase tracking-widest text-[#4B5563] mb-1 block">
-              Where did you hear about us? *
+              Where did you hear about us? — optional
             </label>
             <select
-              required
               value={form.heard_from}
               data-testid="intern-heard-from"
               onChange={(e) => setForm({ ...form, heard_from: e.target.value, heard_from_other: "" })}

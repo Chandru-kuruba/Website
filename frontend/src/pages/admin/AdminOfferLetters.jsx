@@ -7,7 +7,8 @@ import SvgTemplateEditor from "../../components/SvgTemplateEditor";
 import DocPrintPreview from "../../components/DocPrintPreview";
 import { extractPlaceholders, extractPlaceholdersFromPages } from "../../components/SvgRenderer";
 import { INTERNSHIP_DOMAINS } from "../../lib/constants";
-import ExportMenu from "../../components/ExportMenu";
+import SelectionExportBar, { SelectAllCheckbox, RowCheckbox } from "../../components/SelectionExportBar";
+import { useRowSelection } from "../../hooks/useRowSelection";
 
 const EXPORT_COLUMNS = [
   { key: "offer_id", label: "Offer ID" },
@@ -60,6 +61,7 @@ export default function AdminOfferLetters() {
   const [templatePages, setTemplatePages] = useState([]);
   const [previewLetter, setPreviewLetter] = useState(null);
   const tableRef = useRef(null);
+  const sel = useRowSelection(rows);
 
   const load = async () => {
     try {
@@ -224,7 +226,7 @@ export default function AdminOfferLetters() {
             )}
             <div />
             <div className="flex items-center gap-2">
-              <ExportMenu data={rows} columns={EXPORT_COLUMNS} filename="offer_letters" elementRef={tableRef} testid="ol-export" />
+              <SelectionExportBar sel={sel} columns={EXPORT_COLUMNS} filename="offer_letters" elementRef={tableRef} testid="ol-export" />
               <button
                 data-testid="ol-new"
                 onClick={() => setOpen(true)}
@@ -331,14 +333,18 @@ export default function AdminOfferLetters() {
           <div ref={tableRef} className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
             <table className="w-full text-sm" data-testid="ol-table">
               <thead className="bg-white/5">
-                <tr><Th>Offer ID</Th><Th>Student</Th><Th>Domain</Th><Th>Issue Date</Th><Th>Refer?</Th><Th></Th></tr>
+                <tr>
+                  <Th className="w-10"><SelectAllCheckbox sel={sel} testid="ol-select-all" /></Th>
+                  <Th>Offer ID</Th><Th>Student</Th><Th>Domain</Th><Th>Issue Date</Th><Th>Refer?</Th><Th></Th>
+                </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
-                  <tr><td colSpan={6} className="p-6 text-center text-white/40 font-mono-tag">No offer letters issued yet.</td></tr>
+                  <tr><td colSpan={7} className="p-6 text-center text-white/40 font-mono-tag">No offer letters issued yet.</td></tr>
                 )}
                 {rows.map((l) => (
-                  <tr key={l.id} className="border-t border-white/10" data-testid={`ol-row-${l.id}`}>
+                  <tr key={l.id} className={`border-t border-white/10 ${sel.has(l.id) ? "bg-[#FFD43B]/[0.06]" : ""}`} data-testid={`ol-row-${l.id}`}>
+                    <Td><RowCheckbox sel={sel} id={l.id} testid={`ol-select-${l.id}`} /></Td>
                     <Td className="font-mono-tag text-[#E53935]">{l.offer_id}</Td>
                     <Td>{l.student_name}</Td>
                     <Td>{l.domain}</Td>
@@ -410,8 +416,8 @@ export default function AdminOfferLetters() {
   );
 }
 
-const Th = ({ children }) => (
-  <th className="text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3">{children}</th>
+const Th = ({ children, className = "" }) => (
+  <th className={`text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3 ${className}`}>{children}</th>
 );
 const Td = ({ children, className = "" }) => <td className={`px-4 py-3 ${className}`}>{children}</td>;
 

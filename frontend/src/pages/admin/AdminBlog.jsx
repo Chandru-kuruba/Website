@@ -5,7 +5,8 @@ import { Plus, Trash2, Pencil, Eye, EyeOff } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import { BLOG_CATEGORIES } from "../../lib/constants";
 import RichEditor from "../../components/RichEditor";
-import ExportMenu from "../../components/ExportMenu";
+import SelectionExportBar, { SelectAllCheckbox, RowCheckbox } from "../../components/SelectionExportBar";
+import { useRowSelection } from "../../hooks/useRowSelection";
 
 const EXPORT_COLUMNS = [
   { key: "title", label: "Title" },
@@ -34,6 +35,7 @@ export default function AdminBlog() {
   const [editing, setEditing] = useState(null); // post id when editing
   const [form, setForm] = useState(EMPTY);
   const tableRef = useRef(null);
+  const sel = useRowSelection(rows);
 
   const load = () =>
     api.get("/admin/blog").then(({ data }) => setRows(data)).catch(() => {});
@@ -109,7 +111,7 @@ export default function AdminBlog() {
           subtitle="SEO-optimised articles published to the public blog."
         />
         <div className="mb-8 flex items-center gap-2">
-          <ExportMenu data={rows} columns={EXPORT_COLUMNS} filename="blog_posts" elementRef={tableRef} testid="blog-export" />
+          <SelectionExportBar sel={sel} columns={EXPORT_COLUMNS} filename="blog_posts" elementRef={tableRef} testid="blog-export" />
           {!open && (
             <button
               data-testid="post-new"
@@ -247,6 +249,7 @@ export default function AdminBlog() {
         <table className="w-full text-sm">
           <thead className="bg-white/5">
             <tr>
+              <Th className="w-10"><SelectAllCheckbox sel={sel} testid="blog-select-all" /></Th>
               <Th>Title</Th>
               <Th>Category</Th>
               <Th>Slug</Th>
@@ -258,7 +261,7 @@ export default function AdminBlog() {
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={6} className="p-6 text-center text-white/40 font-mono-tag">
+                <td colSpan={7} className="p-6 text-center text-white/40 font-mono-tag">
                   No posts yet.
                 </td>
               </tr>
@@ -266,9 +269,10 @@ export default function AdminBlog() {
             {rows.map((p) => (
               <tr
                 key={p.id}
-                className="border-t border-white/10"
+                className={`border-t border-white/10 ${sel.has(p.id) ? "bg-[#FFD43B]/[0.06]" : ""}`}
                 data-testid={`post-row-${p.id}`}
               >
+                <Td><RowCheckbox sel={sel} id={p.id} testid={`blog-select-${p.id}`} /></Td>
                 <Td>{p.title}</Td>
                 <Td className="text-xs font-mono-tag text-[#E53935]">{p.category}</Td>
                 <Td className="text-xs font-mono-tag">{p.slug}</Td>
@@ -315,8 +319,8 @@ export default function AdminBlog() {
   );
 }
 
-const Th = ({ children }) => (
-  <th className="text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3">
+const Th = ({ children, className = "" }) => (
+  <th className={`text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3 ${className}`}>
     {children}
   </th>
 );

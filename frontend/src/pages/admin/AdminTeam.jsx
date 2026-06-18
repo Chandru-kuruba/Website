@@ -3,7 +3,8 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
-import ExportMenu from "../../components/ExportMenu";
+import SelectionExportBar from "../../components/SelectionExportBar";
+import { useRowSelection } from "../../hooks/useRowSelection";
 
 const COLUMNS = [
   { key: "name", label: "Name" },
@@ -20,6 +21,7 @@ export default function AdminTeam() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const tableRef = useRef(null);
+  const sel = useRowSelection(rows);
 
   const load = () => api.get("/team").then(({ data }) => setRows(data)).catch(() => {});
   useEffect(() => { load(); }, []);
@@ -48,7 +50,12 @@ export default function AdminTeam() {
       <div className="flex items-end justify-between flex-wrap gap-3">
         <AdminHeader title="Team" tag="People" subtitle="Public team members shown on the About page." />
         <div className="mb-8 flex items-center gap-2">
-          <ExportMenu data={rows} columns={COLUMNS} filename="team" elementRef={tableRef} testid="team-export" />
+          <button type="button" onClick={() => (sel.count === rows.length ? sel.clear() : sel.toggleAll())}
+            data-testid="team-select-all"
+            className="text-xs font-mono-tag border border-white/10 px-3 py-2 hover:bg-white/10">
+            {sel.count === rows.length && rows.length > 0 ? "Unselect all" : "Select all"}
+          </button>
+          <SelectionExportBar sel={sel} columns={COLUMNS} filename="team" elementRef={tableRef} testid="team-export" />
           <button data-testid="team-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200">
             <Plus className="w-4 h-4" /> New
           </button>
@@ -76,7 +83,18 @@ export default function AdminTeam() {
       <div ref={tableRef} className="grid grid-cols-2 md:grid-cols-4 gap-px bg-white/5">
         {rows.length === 0 && <div className="bg-[#0A0A0A] p-6 text-center text-white/40 font-mono-tag md:col-span-4">No team members yet.</div>}
         {rows.map((m) => (
-          <div key={m.id} className="bg-[#0A0A0A] p-4 flex flex-col" data-testid={`team-card-${m.id}`}>
+          <div key={m.id}
+            className={`bg-[#0A0A0A] p-4 flex flex-col relative ${sel.has(m.id) ? "ring-2 ring-[#FFD43B]" : ""}`}
+            data-testid={`team-card-${m.id}`}
+          >
+            <input
+              type="checkbox"
+              checked={sel.has(m.id)}
+              onChange={() => sel.toggle(m.id)}
+              data-testid={`team-select-${m.id}`}
+              className="absolute top-2 left-2 z-10 accent-[#FFD43B] cursor-pointer w-4 h-4"
+              aria-label={`Select ${m.name}`}
+            />
             {m.avatar && <img src={m.avatar} alt={m.name} className="w-20 h-20 object-cover" />}
             <div className="font-display font-bold mt-3">{m.name}</div>
             <div className="text-xs text-white/40 font-mono-tag">{m.role}</div>

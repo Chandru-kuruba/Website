@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Users, Trophy, Copy, Search, IndianRupee, CheckCircle2, Clock } from "lucide-react";
+import { Users, Trophy, Copy, Search, IndianRupee, CheckCircle2, Clock, AlertTriangle } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 
 export default function AdminReferrals() {
@@ -12,6 +12,7 @@ export default function AdminReferrals() {
   const [totals, setTotals] = useState({ pending_amount_inr: 0, pending_count: 0, paid_amount_inr: 0, paid_count: 0 });
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
+  const autoJumpedRef = useRef(false);
 
   const load = async () => {
     setBusy(true);
@@ -25,6 +26,11 @@ export default function AdminReferrals() {
       setReferrals(ref.data);
       setPayouts(po.data.payouts || []);
       setTotals(po.data.totals || totals);
+      // Auto-jump to Payouts tab on first load if there's pending money owed
+      if (!autoJumpedRef.current && (po.data.totals?.pending_count || 0) > 0) {
+        setTab("payouts");
+        autoJumpedRef.current = true;
+      }
     } catch (e) {
       toast.error(formatApiError(e.response?.data?.detail) || e.message);
     } finally {
@@ -32,9 +38,7 @@ export default function AdminReferrals() {
     }
   };
 
-  /* eslint-disable react-hooks/exhaustive-deps */
   useEffect(() => { load(); }, []);
-  /* eslint-enable react-hooks/exhaustive-deps */
 
   const toggleCanRefer = async (offer_id, next) => {
     try {
@@ -111,10 +115,40 @@ export default function AdminReferrals() {
         <TotalCard label="Referred applications" value={String(referrals.length)} sub="all-time" accent="#E53935" Icon={Trophy} testid="totals-apps" />
       </div>
 
+      {/* Pending-money banner — so the Mark Paid button is never missed */}
+      {totals.pending_count > 0 && (
+        <div
+          className="mb-6 flex items-center justify-between gap-4 bg-yellow-500/15 border border-yellow-500/40 px-4 py-3"
+          data-testid="pending-payouts-banner"
+        >
+          <div className="flex items-center gap-3">
+            <AlertTriangle className="w-4 h-4 text-yellow-300 flex-shrink-0" />
+            <div className="text-sm text-yellow-100">
+              <b>{totals.pending_count}</b> referral payout{totals.pending_count === 1 ? "" : "s"} pending —
+              {" "}<b className="font-mono text-yellow-200">{rupee(totals.pending_amount_inr)}</b> owed to interns.
+            </div>
+          </div>
+          <button
+            onClick={() => setTab("payouts")}
+            data-testid="banner-go-payouts"
+            className="inline-flex items-center gap-1.5 bg-yellow-300 text-black px-3 py-1.5 text-xs font-bold hover:bg-yellow-200"
+          >
+            <IndianRupee className="w-3.5 h-3.5" /> Mark them paid →
+          </button>
+        </div>
+      )}
+
       <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
         <div className="inline-flex border border-white/10 bg-[#0A0A0A] p-1" data-testid="ref-tabs">
           <TabBtn active={tab === "leaderboard"} onClick={() => setTab("leaderboard")} testid="tab-leaderboard" Icon={Trophy}>Leaderboard ({leaderboard.length})</TabBtn>
-          <TabBtn active={tab === "payouts"} onClick={() => setTab("payouts")} testid="tab-payouts" Icon={IndianRupee}>Payouts ({payouts.length})</TabBtn>
+          <TabBtn active={tab === "payouts"} onClick={() => setTab("payouts")} testid="tab-payouts" Icon={IndianRupee}>
+            Payouts ({payouts.length})
+            {totals.pending_count > 0 && tab !== "payouts" && (
+              <span className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 bg-yellow-300 text-black text-[10px] font-bold rounded-full font-mono">
+                {totals.pending_count}
+              </span>
+            )}
+          </TabBtn>
           <TabBtn active={tab === "referrals"} onClick={() => setTab("referrals")} testid="tab-referrals" Icon={Users}>All referred apps ({referrals.length})</TabBtn>
         </div>
         <div className="flex items-center gap-2 bg-[#0A0A0A] border border-white/10 px-3 py-2 min-w-[300px]">

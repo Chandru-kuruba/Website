@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import { INDUSTRIES } from "../../lib/constants";
-import ExportMenu from "../../components/ExportMenu";
+import SelectionExportBar from "../../components/SelectionExportBar";
+import { useRowSelection } from "../../hooks/useRowSelection";
 
 const COLUMNS = [
   { key: "name", label: "Name" },
@@ -25,6 +26,7 @@ export default function AdminProjects() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const tableRef = useRef(null);
+  const sel = useRowSelection(rows);
 
   const load = () => api.get("/projects").then(({ data }) => setRows(data)).catch(() => {});
   useEffect(() => { load(); }, []);
@@ -61,7 +63,15 @@ export default function AdminProjects() {
       <div className="flex items-end justify-between flex-wrap gap-3">
         <AdminHeader title="Projects" tag="Showcase" subtitle="Live websites built for clients — visible on the public projects page." />
         <div className="mb-8 flex items-center gap-2">
-          <ExportMenu data={rows} columns={COLUMNS} filename="projects" elementRef={tableRef} testid="proj-export" />
+          <button
+            type="button"
+            onClick={() => (sel.count === rows.length ? sel.clear() : sel.toggleAll())}
+            data-testid="proj-select-all"
+            className="text-xs font-mono-tag border border-white/10 px-3 py-2 hover:bg-white/10"
+          >
+            {sel.count === rows.length && rows.length > 0 ? "Unselect all" : "Select all"}
+          </button>
+          <SelectionExportBar sel={sel} columns={COLUMNS} filename="projects" elementRef={tableRef} testid="proj-export" />
           <button data-testid="proj-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200">
             <Plus className="w-4 h-4" /> New
           </button>
@@ -96,7 +106,18 @@ export default function AdminProjects() {
       <div ref={tableRef} className="grid grid-cols-1 md:grid-cols-3 gap-px bg-white/5" data-testid="proj-grid">
         {rows.length === 0 && <div className="bg-[#0A0A0A] p-6 text-center text-white/40 font-mono-tag md:col-span-3">No projects yet.</div>}
         {rows.map((p) => (
-          <div key={p.id} className="bg-[#0A0A0A] p-4 group" data-testid={`proj-card-${p.id}`}>
+          <div key={p.id}
+            className={`bg-[#0A0A0A] p-4 group relative ${sel.has(p.id) ? "ring-2 ring-[#FFD43B]" : ""}`}
+            data-testid={`proj-card-${p.id}`}
+          >
+            <input
+              type="checkbox"
+              checked={sel.has(p.id)}
+              onChange={() => sel.toggle(p.id)}
+              data-testid={`proj-select-${p.id}`}
+              className="absolute top-2 left-2 z-10 accent-[#FFD43B] cursor-pointer w-4 h-4"
+              aria-label={`Select ${p.name}`}
+            />
             {p.thumbnail && <img src={p.thumbnail} alt={p.name} className="w-full aspect-[4/3] object-cover" />}
             <div className="mt-3 flex items-start justify-between gap-2">
               <div>

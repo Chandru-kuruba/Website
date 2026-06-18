@@ -3,7 +3,8 @@ import { api } from "../../lib/api";
 import { toast } from "sonner";
 import { Trash2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
-import ExportMenu from "../../components/ExportMenu";
+import SelectionExportBar, { SelectAllCheckbox, RowCheckbox } from "../../components/SelectionExportBar";
+import { useRowSelection } from "../../hooks/useRowSelection";
 
 const STATUSES = ["new", "contacted", "qualified", "won", "lost"];
 const STATUS_COLORS = {
@@ -31,13 +32,14 @@ export default function AdminLeads() {
   const [leads, setLeads] = useState([]);
   const [filter, setFilter] = useState("");
   const tableRef = useRef(null);
+  const sel = useRowSelection(leads);
 
   const load = () =>
     api.get(filter ? `/admin/leads?status=${filter}` : "/admin/leads")
       .then(({ data }) => setLeads(data))
       .catch(() => {});
 
-  useEffect(() => { load(); }, [filter]); // eslint-disable-line
+  useEffect(() => { load(); }, [filter]);
 
   const updateStatus = async (id, status) => {
     await api.patch(`/admin/leads/${id}`, { status });
@@ -56,7 +58,7 @@ export default function AdminLeads() {
       <div className="flex items-end justify-between gap-3 flex-wrap">
         <AdminHeader title="Leads" tag="CRM" subtitle="Inbound contact, quote and consultation requests." />
         <div className="mb-8">
-          <ExportMenu data={leads} columns={EXPORT_COLUMNS} filename="leads" elementRef={tableRef} testid="leads-export" />
+          <SelectionExportBar sel={sel} columns={EXPORT_COLUMNS} filename="leads" elementRef={tableRef} testid="leads-export" />
         </div>
       </div>
       <div className="flex gap-2 mb-6 flex-wrap">
@@ -69,15 +71,17 @@ export default function AdminLeads() {
         <table className="w-full text-sm" data-testid="leads-table">
           <thead className="bg-white/5">
             <tr>
+              <Th className="w-10"><SelectAllCheckbox sel={sel} testid="leads-select-all" /></Th>
               <Th>Name</Th><Th>Email</Th><Th>Type</Th><Th>Country</Th><Th>Industry</Th><Th>Status</Th><Th>Date</Th><Th></Th>
             </tr>
           </thead>
           <tbody>
             {leads.length === 0 && (
-              <tr><td colSpan={8} className="p-6 text-center text-white/40 font-mono-tag">No leads yet.</td></tr>
+              <tr><td colSpan={9} className="p-6 text-center text-white/40 font-mono-tag">No leads yet.</td></tr>
             )}
             {leads.map((l) => (
-              <tr key={l.id} className="border-t border-white/10 hover:bg-white/[0.02]" data-testid={`lead-row-${l.id}`}>
+              <tr key={l.id} className={`border-t border-white/10 ${sel.has(l.id) ? "bg-[#FFD43B]/[0.06]" : "hover:bg-white/[0.02]"}`} data-testid={`lead-row-${l.id}`}>
+                <Td><RowCheckbox sel={sel} id={l.id} testid={`leads-select-${l.id}`} /></Td>
                 <Td><div className="font-medium">{l.name}</div><div className="text-xs text-white/40">{l.company || "-"}</div></Td>
                 <Td>{l.email}</Td>
                 <Td><span className="font-mono-tag text-xs uppercase">{l.form_type}</span></Td>
@@ -106,5 +110,5 @@ export default function AdminLeads() {
   );
 }
 
-const Th = ({ children }) => <th className="text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3">{children}</th>;
+const Th = ({ children, className = "" }) => <th className={`text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3 ${className}`}>{children}</th>;
 const Td = ({ children, className = "" }) => <td className={`px-4 py-3 ${className}`}>{children}</td>;

@@ -3,7 +3,8 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
-import ExportMenu from "../../components/ExportMenu";
+import SelectionExportBar from "../../components/SelectionExportBar";
+import { useRowSelection } from "../../hooks/useRowSelection";
 
 const COLUMNS = [
   { key: "name", label: "Name" },
@@ -21,6 +22,7 @@ export default function AdminTestimonials() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const tableRef = useRef(null);
+  const sel = useRowSelection(rows);
 
   const load = () => api.get("/testimonials").then(({ data }) => setRows(data)).catch(() => {});
   useEffect(() => { load(); }, []);
@@ -49,7 +51,12 @@ export default function AdminTestimonials() {
       <div className="flex items-end justify-between flex-wrap gap-3">
         <AdminHeader title="Testimonials" tag="Social Proof" subtitle="Client quotes shown across the public site." />
         <div className="mb-8 flex items-center gap-2">
-          <ExportMenu data={rows} columns={COLUMNS} filename="testimonials" elementRef={tableRef} testid="testi-export" />
+          <button type="button" onClick={() => (sel.count === rows.length ? sel.clear() : sel.toggleAll())}
+            data-testid="testi-select-all"
+            className="text-xs font-mono-tag border border-white/10 px-3 py-2 hover:bg-white/10">
+            {sel.count === rows.length && rows.length > 0 ? "Unselect all" : "Select all"}
+          </button>
+          <SelectionExportBar sel={sel} columns={COLUMNS} filename="testimonials" elementRef={tableRef} testid="testi-export" />
           <button data-testid="testi-new" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 bg-[#002FA7] px-4 py-2 text-sm hover:bg-[#001F75] transition-colors duration-200">
             <Plus className="w-4 h-4" /> New
           </button>
@@ -76,7 +83,18 @@ export default function AdminTestimonials() {
       <div ref={tableRef} className="grid grid-cols-1 md:grid-cols-3 gap-px bg-white/5">
         {rows.length === 0 && <div className="bg-[#0A0A0A] p-6 text-center text-white/40 font-mono-tag md:col-span-3">No testimonials yet.</div>}
         {rows.map((t) => (
-          <div key={t.id} className="bg-[#0A0A0A] p-5" data-testid={`testi-card-${t.id}`}>
+          <div key={t.id}
+            className={`bg-[#0A0A0A] p-5 relative ${sel.has(t.id) ? "ring-2 ring-[#FFD43B]" : ""}`}
+            data-testid={`testi-card-${t.id}`}
+          >
+            <input
+              type="checkbox"
+              checked={sel.has(t.id)}
+              onChange={() => sel.toggle(t.id)}
+              data-testid={`testi-select-${t.id}`}
+              className="absolute top-2 left-2 z-10 accent-[#FFD43B] cursor-pointer w-4 h-4"
+              aria-label={`Select ${t.name}`}
+            />
             <div className="text-[#E53935] mb-3">{"★".repeat(t.rating)}</div>
             <p className="text-sm text-white/80">"{t.quote}"</p>
             <div className="mt-4 pt-3 border-t border-white/10 flex justify-between items-center">

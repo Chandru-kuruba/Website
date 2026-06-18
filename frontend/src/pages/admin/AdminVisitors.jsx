@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import AdminHeader from "./_AdminHeader";
 import { Globe, Monitor, Smartphone, MapPin } from "lucide-react";
-import ExportMenu from "../../components/ExportMenu";
+import SelectionExportBar, { SelectAllCheckbox, RowCheckbox } from "../../components/SelectionExportBar";
+import { useRowSelection } from "../../hooks/useRowSelection";
 
 const PAGE_SIZE = 50;
 
@@ -48,6 +49,7 @@ export default function AdminVisitors() {
           .includes(filter.toLowerCase())
       )
     : data.rows;
+  const sel = useRowSelection(visible);
 
   const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
 
@@ -80,13 +82,14 @@ export default function AdminVisitors() {
       </div>
 
       <div className="flex justify-end mb-3">
-        <ExportMenu data={visible} columns={EXPORT_COLUMNS} filename="visitors" elementRef={tableRef} testid="visitors-export" />
+        <SelectionExportBar sel={sel} columns={EXPORT_COLUMNS} filename="visitors" elementRef={tableRef} testid="visitors-export" />
       </div>
 
       <div ref={tableRef} className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
         <table className="w-full text-sm" data-testid="visitors-table">
           <thead className="bg-white/5">
             <tr>
+              <Th className="w-10"><SelectAllCheckbox sel={sel} testid="visitors-select-all" /></Th>
               <Th>When (UTC)</Th>
               <Th>Location</Th>
               <Th>Page</Th>
@@ -98,13 +101,14 @@ export default function AdminVisitors() {
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan={7} className="p-6 text-center text-white/40 font-mono-tag">Loading…</td></tr>
+              <tr><td colSpan={8} className="p-6 text-center text-white/40 font-mono-tag">Loading…</td></tr>
             )}
             {!loading && visible.length === 0 && (
-              <tr><td colSpan={7} className="p-6 text-center text-white/40 font-mono-tag">No visitors match.</td></tr>
+              <tr><td colSpan={8} className="p-6 text-center text-white/40 font-mono-tag">No visitors match.</td></tr>
             )}
             {!loading && visible.map((v) => (
-              <tr key={v.id} className="border-t border-white/10 hover:bg-white/[0.02]" data-testid={`visitor-row-${v.id}`}>
+              <tr key={v.id} className={`border-t border-white/10 ${sel.has(v.id) ? "bg-[#FFD43B]/[0.06]" : "hover:bg-white/[0.02]"}`} data-testid={`visitor-row-${v.id}`}>
+                <Td><RowCheckbox sel={sel} id={v.id} testid={`visitors-select-${v.id}`} /></Td>
                 <Td className="text-xs font-mono-tag whitespace-nowrap">{(v.created_at || "").slice(0, 19).replace("T", " ")}</Td>
                 <Td>
                   <div className="flex items-center gap-2">
@@ -164,5 +168,5 @@ export default function AdminVisitors() {
   );
 }
 
-const Th = ({ children }) => <th className="text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3 whitespace-nowrap">{children}</th>;
+const Th = ({ children, className = "" }) => <th className={`text-left text-xs uppercase tracking-widest font-display text-white/60 px-4 py-3 whitespace-nowrap ${className}`}>{children}</th>;
 const Td = ({ children, className = "" }) => <td className={`px-4 py-3 ${className}`}>{children}</td>;
