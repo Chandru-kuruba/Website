@@ -92,7 +92,7 @@ function RequestsTab() {
                   </Td>
                   <Td>{r.project_type_name}</Td>
                   <Td className="text-xs text-white/60">{r.tier_name}</Td>
-                  <Td className="font-display font-bold text-[#FFD43B]">₹{(r.estimated_total || 0).toLocaleString("en-IN")}</Td>
+                  <Td className="font-display font-bold text-[#FFD43B]">{r.estimated_total_display || `${r.currency_symbol || ""}${(r.estimated_total || 0).toLocaleString("en-US")}`}<div className="text-[10px] text-white/40 font-mono-tag font-normal">{r.currency || "INR"}{r.country_code ? ` · ${r.country_code}` : ""}</div></Td>
                   <Td>
                     <select
                       value={r.status} onChange={(e) => setStatus(r.id, e.target.value)}
@@ -129,6 +129,7 @@ function PricingTab() {
   if (!cfg) return <div className="text-white/40 font-mono-tag">Loading…</div>;
 
   const update = (key, fn) => setCfg({ ...cfg, [key]: fn(cfg[key]) });
+  const currencyCodes = (cfg.currencies || []).map((c) => c.code);
 
   const save = async () => {
     setSaving(true);
@@ -141,21 +142,89 @@ function PricingTab() {
 
   return (
     <div className="space-y-6" data-testid="pricing-tab">
-      <ListEditor
+      {/* Currencies */}
+      <div className="bg-[#0A0A0A] border border-white/10" data-testid="currencies-editor">
+        <div className="p-3 border-b border-white/10 flex items-center justify-between">
+          <div className="font-display font-bold">Currencies <span className="text-white/40 text-xs font-mono-tag ml-2">(visitor sees prices in their country&apos;s currency)</span></div>
+          <button
+            onClick={() => update("currencies", (cs) => [...(cs || []), { code: "", symbol: "", country_codes: [] }])}
+            className="inline-flex items-center gap-1 text-xs border border-white/10 px-3 py-1.5 hover:bg-white/5">
+            <Plus className="w-3 h-3" /> Add
+          </button>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-white/5">
+              <tr>
+                <th className="text-left text-[10px] uppercase tracking-widest text-white/60 px-3 py-2">Code</th>
+                <th className="text-left text-[10px] uppercase tracking-widest text-white/60 px-3 py-2">Symbol</th>
+                <th className="text-left text-[10px] uppercase tracking-widest text-white/60 px-3 py-2">Country codes (comma-sep, ISO-2)</th>
+                <th className="text-left text-[10px] uppercase tracking-widest text-white/60 px-3 py-2">Default?</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {(cfg.currencies || []).map((c, idx) => (
+                <tr key={idx} className="border-t border-white/10">
+                  <td className="px-2 py-1">
+                    <input value={c.code} onChange={(e) => {
+                      const next = [...cfg.currencies];
+                      next[idx] = { ...next[idx], code: e.target.value.toUpperCase().slice(0, 3) };
+                      setCfg({ ...cfg, currencies: next });
+                    }} style={{ width: 70 }} className="bg-[#0A0A0A] border border-white/10 px-2 py-1.5 text-sm font-mono" />
+                  </td>
+                  <td className="px-2 py-1">
+                    <input value={c.symbol} onChange={(e) => {
+                      const next = [...cfg.currencies];
+                      next[idx] = { ...next[idx], symbol: e.target.value.slice(0, 5) };
+                      setCfg({ ...cfg, currencies: next });
+                    }} style={{ width: 70 }} className="bg-[#0A0A0A] border border-white/10 px-2 py-1.5 text-sm" />
+                  </td>
+                  <td className="px-2 py-1">
+                    <input value={(c.country_codes || []).join(", ")} onChange={(e) => {
+                      const next = [...cfg.currencies];
+                      next[idx] = { ...next[idx], country_codes: e.target.value.split(/[,\s]+/).filter(Boolean).map((s) => s.toUpperCase()) };
+                      setCfg({ ...cfg, currencies: next });
+                    }} style={{ width: 380 }} className="bg-[#0A0A0A] border border-white/10 px-2 py-1.5 text-sm font-mono" placeholder="IN, BD, LK" />
+                  </td>
+                  <td className="px-2 py-1">
+                    <input type="radio" name="default_currency" checked={cfg.default_currency === c.code}
+                      onChange={() => setCfg({ ...cfg, default_currency: c.code })}
+                      className="accent-[#FFD43B]" />
+                  </td>
+                  <td className="px-2 py-1">
+                    <button onClick={() => {
+                      if (!window.confirm("Remove this currency? Prices for it will also be removed.")) return;
+                      const next = (cfg.currencies || []).filter((_, i) => i !== idx);
+                      setCfg({ ...cfg, currencies: next });
+                    }} className="text-white/40 hover:text-[#E53935] p-1">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <PriceMatrixEditor
         title="Project types"
-        items={cfg.project_types}
-        onChange={(items) => update("project_types", () => items)}
-        fields={[
-          { key: "id", label: "ID (slug)", width: 130 },
-          { key: "name", label: "Name", width: 200 },
-          { key: "description", label: "Description", width: 280 },
-          { key: "base_price", label: "Base price (₹)", width: 130, type: "number" },
-        ]}
-        defaults={{ id: "", name: "", description: "", base_price: 0 }}
+        items={cfg.project_types} currencyCodes={currencyCodes}
+        onChange={(next) => setCfg({ ...cfg, project_types: next })}
+        defaults={{ id: "", name: "", description: "", prices: {} }}
         testid="project-types"
       />
+      <PriceMatrixEditor
+        title="Add-ons"
+        items={cfg.addons} currencyCodes={currencyCodes}
+        onChange={(next) => setCfg({ ...cfg, addons: next })}
+        defaults={{ id: "", name: "", description: "", prices: {} }}
+        testid="addons"
+      />
+
       <ListEditor
-        title="Tiers (multipliers)"
+        title="Tiers (multipliers — same across currencies)"
         items={cfg.tiers}
         onChange={(items) => update("tiers", () => items)}
         fields={[
@@ -167,19 +236,6 @@ function PricingTab() {
         defaults={{ id: "", name: "", description: "", multiplier: 1 }}
         testid="tiers"
       />
-      <ListEditor
-        title="Add-ons"
-        items={cfg.addons}
-        onChange={(items) => update("addons", () => items)}
-        fields={[
-          { key: "id", label: "ID", width: 130 },
-          { key: "name", label: "Name", width: 240 },
-          { key: "description", label: "Description", width: 220 },
-          { key: "price", label: "Price (₹)", width: 130, type: "number" },
-        ]}
-        defaults={{ id: "", name: "", description: "", price: 0 }}
-        testid="addons"
-      />
 
       <div>
         <button
@@ -189,6 +245,80 @@ function PricingTab() {
         >
           <Save className="w-4 h-4" /> {saving ? "Saving…" : "Save pricing"}
         </button>
+      </div>
+    </div>
+  );
+}
+
+function PriceMatrixEditor({ title, items, currencyCodes, onChange, defaults, testid }) {
+  const update = (idx, key, value) => {
+    const next = [...items];
+    next[idx] = { ...next[idx], [key]: value };
+    onChange(next);
+  };
+  const updatePrice = (idx, code, value) => {
+    const next = [...items];
+    const prices = { ...(next[idx].prices || {}) };
+    if (value === "" || value === null) delete prices[code];
+    else prices[code] = Number(value);
+    next[idx] = { ...next[idx], prices };
+    onChange(next);
+  };
+  const add = () => onChange([...items, { ...defaults, prices: {} }]);
+  const remove = (idx) => {
+    if (!window.confirm("Remove this row?")) return;
+    onChange(items.filter((_, i) => i !== idx));
+  };
+
+  return (
+    <div className="bg-[#0A0A0A] border border-white/10" data-testid={testid}>
+      <div className="p-3 border-b border-white/10 flex items-center justify-between">
+        <div className="font-display font-bold">{title}</div>
+        <button onClick={add} data-testid={`${testid}-add`} className="inline-flex items-center gap-1 text-xs border border-white/10 px-3 py-1.5 hover:bg-white/5">
+          <Plus className="w-3 h-3" /> Add
+        </button>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-white/5">
+            <tr>
+              <th className="text-left text-[10px] uppercase tracking-widest text-white/60 px-3 py-2 whitespace-nowrap">ID</th>
+              <th className="text-left text-[10px] uppercase tracking-widest text-white/60 px-3 py-2 whitespace-nowrap">Name</th>
+              <th className="text-left text-[10px] uppercase tracking-widest text-white/60 px-3 py-2 whitespace-nowrap">Description</th>
+              {currencyCodes.map((c) => (
+                <th key={c} className="text-left text-[10px] uppercase tracking-widest text-[#FFD43B] px-3 py-2 whitespace-nowrap font-mono">{c}</th>
+              ))}
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((row, idx) => (
+              <tr key={idx} className="border-t border-white/10">
+                <td className="px-2 py-1"><input value={row.id || ""} onChange={(e) => update(idx, "id", e.target.value)} style={{ width: 110 }} className="bg-[#0A0A0A] border border-white/10 px-2 py-1.5 text-sm" /></td>
+                <td className="px-2 py-1"><input value={row.name || ""} onChange={(e) => update(idx, "name", e.target.value)} style={{ width: 220 }} className="bg-[#0A0A0A] border border-white/10 px-2 py-1.5 text-sm" /></td>
+                <td className="px-2 py-1"><input value={row.description || ""} onChange={(e) => update(idx, "description", e.target.value)} style={{ width: 220 }} className="bg-[#0A0A0A] border border-white/10 px-2 py-1.5 text-sm" /></td>
+                {currencyCodes.map((c) => (
+                  <td key={c} className="px-2 py-1">
+                    <input
+                      type="number" min="0"
+                      value={row.prices?.[c] ?? ""}
+                      onChange={(e) => updatePrice(idx, c, e.target.value)}
+                      data-testid={`${testid}-price-${row.id}-${c}`}
+                      placeholder="—"
+                      style={{ width: 110 }}
+                      className="bg-[#0A0A0A] border border-white/10 px-2 py-1.5 text-sm font-mono"
+                    />
+                  </td>
+                ))}
+                <td className="px-2 py-1">
+                  <button onClick={() => remove(idx)} className="text-white/40 hover:text-[#E53935] p-1">
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );
