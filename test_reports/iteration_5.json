@@ -1,0 +1,34 @@
+{
+  "summary": "Re-test of previously flagged HIGH/MEDIUM issues from iteration_4. Backend: 15/15 pytest tests pass (100%). _strip() backfill on /api/admin/tasks and /api/tasks/unlock is working: all 4 task records (incl. legacy weeks 3 & 4) now expose is_open and scheduled_open_at. Frontend: data-testid=admin-nav-referrals link is rendered in the AdminLayout sidebar and routes to /manage-cwt-portal-2026/referrals; Leaderboard tab + toggle-can-refer-* buttons present. On /manage-cwt-portal-2026/tasks (after selecting the Frontend Development domain) all weeks 1-4 expose task-visibility-<week>, toggle-task-open-<week>, schedule-open-<week>, and upload-week-<week>. Upload modal exposes data-testid upload-mode-now/schedule/draft and upload-schedule-at (visible after switching mode=schedule). Public /tasks unlock with CWT-OL-202606-FED595 renders the referral-panel correctly. Mobile nav (414x900) has only Home, Services, Projects, About, Appointment, Get a Quote — Internships, Intern Tasks, Verify Certificate, Blog, Contact are absent. Both previously flagged HIGH/MEDIUM issues are resolved.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "AdminTasks week cards", "issues": ["Schedule input still uses the browser's default datetime picker (mm/dd/yyyy --:-- --) instead of a shadcn Calendar component — low priority, carried over from iteration_4."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration4.py",
+    "/app/test_reports/pytest/iteration_5.xml"
+  ],
+  "action_items": [
+    "(Optional, LOW) Replace browser-default datetime-local input on per-week schedule field with the shadcn Calendar/datetime-picker component."
+  ],
+  "critical_code_review_comments": [
+    "Fix verified: AdminLayout.jsx now has the Referrals entry with data-testid=admin-nav-referrals (Trophy icon).",
+    "Fix verified: tasks.py _strip() defaults is_open=False and scheduled_open_at=None on legacy docs and is applied in both admin_list_tasks and public_unlock_tasks responses.",
+    "Upload modal data-testids (upload-mode-now/schedule/draft and upload-schedule-at) confirmed present once the upload-week-<n> button is clicked. Previous iteration_4 missed this because tester did not open the modal; fixed selector path documented for future runs."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "admin@chandwebtech.com / ChandAdmin@2026 (from /app/memory/test_credentials.md). Sample offer letter: CWT-OL-202606-FED595.",
+  "seed_data_creation": "No new seed data created in this iteration. Existing TEST_ prefixed referrals + UPI 'tester@upi' persisted from iteration_4 are still in DB.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Admin URL base is /manage-cwt-portal-2026. Public Tasks page is /tasks (NOT /intern-tasks). On AdminTasks page, the week cards are only rendered after selecting a domain from the left list (click 'Frontend Development' card); only then do data-testid=task-visibility-<week>, toggle-task-open-<week>, schedule-open-<week>, upload-week-<week> become available. To verify upload modal testids, click [data-testid=upload-week-<n>] first; selecting upload-mode-schedule makes upload-schedule-at visible. Real offer_id is CWT-OL-202606-FED595. Pytest file: /app/backend/tests/test_iteration4.py (15 tests, all pass).",
+  "rca of the issue": "Previously HIGH issue (sidebar missing Referrals) was caused by AdminLayout ITEMS array not including the new route. Fixed by adding `{ to: `${ADMIN_BASE}/referrals`, label: 'Referrals', icon: Trophy }`. Previously MEDIUM issue (legacy tasks missing is_open/scheduled_open_at) was caused by router returning legacy docs as-is. Fixed by adding _strip() helper that sets defaults on read and applying it in both admin_list_tasks and public_unlock_tasks. Both fixes verified via end-to-end frontend test + curl on /api/admin/tasks and /api/tasks/unlock."
+}

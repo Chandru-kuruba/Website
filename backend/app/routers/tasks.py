@@ -94,6 +94,11 @@ async def admin_update_internship_settings(
 
 def _strip(doc: dict) -> dict:
     doc.pop("_id", None)
+    # Backfill defaults for legacy task documents that pre-date the visibility feature
+    if "is_open" not in doc:
+        doc["is_open"] = False
+    if "scheduled_open_at" not in doc:
+        doc["scheduled_open_at"] = None
     return doc
 
 
@@ -156,7 +161,7 @@ async def admin_list_tasks(
         .sort([("domain", 1), ("week_number", 1)])
         .to_list(5000)
     )
-    return rows
+    return [_strip(r) for r in rows]
 
 
 @router.post("/admin/tasks")
@@ -421,8 +426,8 @@ async def public_unlock_tasks(payload: UnlockIn):
             "start_date": offer.get("start_date"),
             "end_date": offer.get("end_date"),
         },
-        "config": config,
-        "tasks": tasks,
+        "config": _strip(config),
+        "tasks": [_strip(t) for t in tasks],
     }
 
 

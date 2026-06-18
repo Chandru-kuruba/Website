@@ -46,6 +46,7 @@ const ITEMS = [
   { to: `${ADMIN_BASE}/certificates`, label: "Certificates", icon: Award },
   { to: `${ADMIN_BASE}/certificate-template`, label: "Cert. Template", icon: Palette },
   { to: `${ADMIN_BASE}/offer-letters`, label: "Offer Letters", icon: Stamp },
+  { to: `${ADMIN_BASE}/referrals`, label: "Referrals", icon: Trophy },
   { to: `${ADMIN_BASE}/projects`, label: "Projects", icon: FolderKanban },
   { to: `${ADMIN_BASE}/blog`, label: "Blog", icon: FileText },
   { to: `${ADMIN_BASE}/testimonials`, label: "Testimonials", icon: MessageSquareQuote },
