@@ -17,6 +17,8 @@ export default function Internships() {
   const [form, setForm] = useState({
     name: "", email: "", phone: "", college: "", degree: "", year: "",
     linkedin: "", github: "", resume_url: "", cover_note: "",
+    heard_from: "", heard_from_other: "",
+    resume_filename: "", resume_b64: "",
     website_url: "", // honeypot
   });
   const [submitting, setSubmitting] = useState(false);
@@ -113,7 +115,78 @@ export default function Internships() {
           <Field label="LinkedIn URL" value={form.linkedin} onChange={(v) => setForm({ ...form, linkedin: v })} testid="intern-linkedin" />
           <Field label="GitHub URL" value={form.github} onChange={(v) => setForm({ ...form, github: v })} testid="intern-github" />
           <div className="md:col-span-2">
-            <Field label="Resume URL (Drive/Dropbox link)" value={form.resume_url} onChange={(v) => setForm({ ...form, resume_url: v })} testid="intern-resume" />
+            <label className="text-xs font-mono-tag uppercase tracking-widest text-[#4B5563] mb-1 block">
+              Resume (PDF / DOC, max 2 MB) *
+            </label>
+            <input
+              type="file"
+              accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              required
+              data-testid="intern-resume-file"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) { setForm((p) => ({ ...p, resume_filename: "", resume_b64: "" })); return; }
+                if (f.size > 2 * 1024 * 1024) {
+                  toast.error("File too large (max 2 MB). Use a Drive/Dropbox link instead in the field below.");
+                  e.target.value = "";
+                  return;
+                }
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                  const dataUrl = String(ev.target.result || "");
+                  const b64 = dataUrl.split(",")[1] || "";
+                  setForm((p) => ({ ...p, resume_filename: f.name, resume_b64: b64 }));
+                };
+                reader.readAsDataURL(f);
+              }}
+              className="w-full file:mr-3 file:py-2 file:px-3 file:border-0 file:bg-[#0A0A0A] file:text-white file:text-xs file:font-medium file:cursor-pointer border border-border bg-white text-sm text-[#4B5563]"
+            />
+            {form.resume_filename && (
+              <div className="text-[11px] text-[#16a34a] mt-1 font-mono">
+                ✓ {form.resume_filename}
+              </div>
+            )}
+            <div className="text-[11px] text-[#6B7280] mt-1">
+              Or paste a public link if your file is larger than 2 MB:
+            </div>
+            <input
+              type="url"
+              value={form.resume_url}
+              onChange={(e) => setForm({ ...form, resume_url: e.target.value })}
+              placeholder="https://drive.google.com/..."
+              data-testid="intern-resume"
+              className="mt-1 w-full px-3 py-2.5 border border-border bg-white focus:outline-none focus:border-[#002FA7] text-sm"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="text-xs font-mono-tag uppercase tracking-widest text-[#4B5563] mb-1 block">
+              Where did you hear about us? *
+            </label>
+            <select
+              required
+              value={form.heard_from}
+              data-testid="intern-heard-from"
+              onChange={(e) => setForm({ ...form, heard_from: e.target.value, heard_from_other: "" })}
+              className="w-full px-3 py-2.5 border border-border bg-white focus:outline-none focus:border-[#002FA7] text-sm"
+            >
+              <option value="">— Choose one —</option>
+              <option value="social_media">Social media (Instagram, LinkedIn, X, etc.)</option>
+              <option value="college_placement_cell">College / placement cell</option>
+              <option value="friends_family">Friends or family</option>
+              <option value="search_engine">Google / search engine</option>
+              <option value="referral_link">Friend's referral link</option>
+              <option value="other">Other</option>
+            </select>
+            {form.heard_from === "other" && (
+              <input
+                value={form.heard_from_other}
+                data-testid="intern-heard-from-other"
+                onChange={(e) => setForm({ ...form, heard_from_other: e.target.value })}
+                placeholder="Tell us briefly…"
+                className="mt-2 w-full px-3 py-2.5 border border-border bg-white focus:outline-none focus:border-[#002FA7] text-sm"
+              />
+            )}
           </div>
           <div className="md:col-span-2 flex flex-col">
             <label className="text-xs font-mono-tag uppercase tracking-widest text-[#4B5563] mb-1">Why this domain?</label>

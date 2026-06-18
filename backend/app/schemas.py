@@ -84,6 +84,10 @@ class InternshipApplicationIn(BaseModel):
     utm_medium: Optional[str] = None
     utm_campaign: Optional[str] = None
     utm_content: Optional[str] = None
+    heard_from: Optional[str] = None
+    heard_from_other: Optional[str] = None
+    resume_filename: Optional[str] = None
+    resume_b64: Optional[str] = None
     website_url: Optional[str] = None  # honeypot
 
 

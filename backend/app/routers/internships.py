@@ -129,8 +129,39 @@ async def apply_internship(payload: InternshipApplicationIn, request: Request):
 
 @router.get("/admin/internships")
 async def list_internships(_: dict = Depends(require_admin)):
-    rows = await db.internship_applications.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    # Strip the heavy resume_b64 blob from the list payload
+    rows = await db.internship_applications.find(
+        {}, {"_id": 0, "resume_b64": 0}
+    ).sort("created_at", -1).to_list(2000)
     return rows
+
+
+@router.get("/admin/internships/{aid}/resume")
+async def download_resume(aid: str, _: dict = Depends(require_admin)):
+    """Stream the uploaded resume file for a given application."""
+    from fastapi import Response
+    import base64
+    doc = await db.internship_applications.find_one({"$or": [{"id": aid}, {"application_id": aid}]})
+    if not doc:
+        raise HTTPException(404, "Application not found")
+    b64 = doc.get("resume_b64") or ""
+    fname = doc.get("resume_filename") or f"resume_{aid}.pdf"
+    if not b64:
+        raise HTTPException(404, "No resume uploaded for this application")
+    try:
+        data = base64.b64decode(b64)
+    except Exception:
+        raise HTTPException(500, "Resume file is corrupted")
+    ext = fname.lower().rsplit(".", 1)[-1] if "." in fname else "pdf"
+    media = {
+        "pdf": "application/pdf",
+        "doc": "application/msword",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }.get(ext, "application/octet-stream")
+    return Response(
+        content=data, media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
 
 
 @router.patch("/admin/internships/{aid}")

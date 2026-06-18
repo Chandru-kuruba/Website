@@ -16,6 +16,18 @@ Cloned from: https://github.com/Chandru-kuruba/Website/tree/4-push (branch: `4-p
 - Email: `admin@chandwebtech.com`
 - Password: `ChandAdmin@2026`
 
+### Iteration 6 — Application form upload + "Where did you hear" + sitemap cleanup (2026-06-18)
+1. **Internship application form** (`Internships.jsx`):
+   - Replaced the text-only "Resume URL" field with a real **file upload** (PDF / DOC / DOCX, 2 MB cap). Frontend base64-encodes the file and sends it as `resume_b64` + `resume_filename`.
+   - The Drive/Dropbox URL field is kept as a fallback for files larger than 2 MB.
+   - New **"Where did you hear about us?"** select with 6 options: Social media · College / placement cell · Friends or family · Search engine · Friend's referral link · Other (with free-text follow-up).
+2. **Backend**: `InternshipApplicationIn` schema accepts `heard_from`, `heard_from_other`, `resume_filename`, `resume_b64`.
+3. **Admin list endpoint** (`GET /api/admin/internships`) now strips `resume_b64` to keep payloads small.
+4. **New download endpoint** `GET /api/admin/internships/{aid}/resume` streams the uploaded file with correct media-type + Content-Disposition (admin-only).
+5. **Sitemap cleanup**:
+   - `public/sitemap.xml` — added `/quote`, `/cookies`, `/refund`, `/internship-policy`. Now 15 public routes.
+   - `public/robots.txt` — added Disallow for `/tasks`, `/reschedule/`, `/unsubscribe`, `/feedback/` (token-or-private routes).
+
 ### Iteration 5 — Editable email template registry + admin editor (2026-06-18)
 1. **Template registry** (`app/services/email_templates.py`) — all 21 events have default `subject` / `title` / `preheader` / `body_html` / `cta_label` / `cta_url` extracted into editable templates using `{{var}}` placeholders. 125 declared variables total.
 2. **Override store**: `email_templates` Mongo collection — per-event overrides keyed by `event_key`. Default falls through cleanly when no override exists.
