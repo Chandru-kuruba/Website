@@ -241,6 +241,7 @@ async def _send_daily_task_reminders() -> None:
                 cta_label="Open Task Portal",
                 cta_url=tasks_url,
             ),
+            category="intern",
         )
         await db.task_reminder_log.update_one(
             {"offer_letter_id": offer_id, "week_number": week},

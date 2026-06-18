@@ -190,10 +190,27 @@ def send_email_async(
     html_body: str,
     text_body: Optional[str] = None,
     attachments: Optional[List[Dict]] = None,
+    category: str = "client",
+    delay_seconds: Optional[int] = None,
 ) -> None:
-    """Fire-and-forget email send so HTTP responses aren't blocked by SMTP."""
-    threading.Thread(
-        target=send_email,
-        args=(to_email, subject, html_body, text_body, attachments),
-        daemon=True,
-    ).start()
+    """Enqueue an email onto the rate-limited persistent queue.
+
+    Categories:
+        client     -> sent immediately (highest priority).
+        intern     -> 30-second default delay, slow lane.
+        newsletter -> slow lane, no extra delay.
+
+    Rate limits: 6s cooldown between sends, 45-send burst then 60s break,
+    daily caps of 30 client / 470 intern+newsletter (IST day).
+    """
+    # Import locally to avoid an import cycle (email_queue imports send_email).
+    from app.services.email_queue import enqueue_email
+    enqueue_email(
+        to_email=to_email,
+        subject=subject,
+        html_body=html_body,
+        text_body=text_body,
+        attachments=attachments,
+        category=category,
+        delay_seconds=delay_seconds,
+    )

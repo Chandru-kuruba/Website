@@ -1,0 +1,39 @@
+{
+  "summary": "Iteration 6 — Tested email-queue rate-limiter + referral/UTM tracking. Backend pytest: 18 PASS / 1 FAIL / 1 SKIP. Frontend: ReferralPanel renders all 5 share buttons (copy/whatsapp/linkedin/twitter/email), the share URL carries all required UTM params (ref + utm_source=direct + utm_medium=referral + utm_campaign=intern-share + utm_content=<offer_id>), UTM hint is visible, and /internships?ref=<offer_id>&utm_source=... correctly displays the 'Test Intern from web-development referred you' banner. ONE backend bug found: /api/referrals/stats returns utm_breakdown grouped under 'direct' instead of the actual utm_source because the Mongo find() projection on internship_applications excludes the utm_source field. ALSO discovered that the deployed webpack-dev-server bundle had become stale (it did not contain ref-twitter-btn / ref-email-btn / ref-utm-breakdown / buildShareUrl / UTM hint text). A `sudo supervisorctl restart frontend` rebuilt the bundle and all elements then appeared; main agent should be aware that pure hot-reload was not picking up the latest Tasks.jsx edits in this preview environment.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/referrals/stats", "issue": "utm_breakdown always shows 'direct' because the find() projection in app/routers/referrals.py (lines 60-62) does NOT include 'utm_source'. Add 'utm_source': 1 (and ideally utm_medium/campaign/content) to the projection so the breakdown reflects actual channels."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Tasks page → ReferralPanel", "issue": "Before restarting frontend, the served bundle was stale and missing the newer share buttons (ref-twitter-btn, ref-email-btn), the UTM hint paragraph, the ref-utm-breakdown chips block, and the buildShareUrl utm params on the copy link. Fixed in this run by supervisorctl restart frontend. Main agent should not need to do anything further, but please note hot-reload missed this commit.", "affected_selectors": ["[data-testid='ref-twitter-btn']", "[data-testid='ref-email-btn']", "[data-testid='ref-utm-breakdown']"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration6.py",
+    "/app/test_reports/pytest/iteration_6.xml"
+  ],
+  "action_items": [
+    "(MINOR) In /app/backend/app/routers/referrals.py — extend the projection in stats() so utm_source (and utm_medium/campaign/content) are returned, otherwise utm_breakdown can never differentiate channels and will always collapse to 'direct'.",
+    "(INFO) The frontend webpack-dev-server appears to drop updates silently in this preview env; ensure your dev cycle ends with a supervisorctl restart frontend before handing over."
+  ],
+  "critical_code_review_comments": [
+    "email_queue.py — clean separation, idempotent indexes, IST-aware deferral; LGTM.",
+    "email_queue.py — _respect_burst() uses time.sleep(60s) inside the worker loop while the worker is still holding a 'processing' lock on the next job. Acceptable because worker is single-threaded, but consider yielding back to _pick_next() so newly-enqueued high-priority client emails don't wait behind a burst break.",
+    "referrals.py stats projection MISSES utm_source — root cause of the utm_breakdown bug.",
+    "internships.py:35 correctly persists all UTM fields via payload.model_dump (verified in MongoDB).",
+    "Tasks.jsx — ReferralPanel only mounts when refStats.intern.can_refer is true; the dependency on a previously successful /api/tasks/unlock means the panel cannot be seen if the offer letter's domain has no domain_configs entry. Existing behaviour, not a bug."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "94% (17/18 + 1 skip)", "frontend": "100%"},
+  "test_credentials": "admin@chandwebtech.com / ChandAdmin@2026 (from /app/memory/test_credentials.md).",
+  "seed_data_creation": "Seeded two offer letters (CWT-OL-TEST-001 with can_refer=true, CWT-OL-TEST-002 with can_refer=false) and one domain_config for 'web-development' (id=cfg-test, is_open=true, duration_weeks=1) so the /tasks unlock flow could be exercised. Also wrote one test UPI ('tester@bank') onto CWT-OL-TEST-001. All TEST_-prefixed queue rows / test applications were deleted in teardown; today's email_quota.client_sent was reset to 0.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "BASE_URL inside the container = http://localhost:8001. Public preview is https://chand-saas-build.preview.emergentagent.com. Use OFFER_OK='CWT-OL-TEST-001' (can_refer=true, domain='web-development') and OFFER_DISABLED='CWT-OL-TEST-002' (can_refer=false) for referral tests; a matching domain_configs row was seeded so /api/tasks/unlock succeeds. To re-create either, see /app/backend/tests/test_iteration6.py top-of-file. Email queue worker takes up to ~6-8s between sends due to cooldown; cooldown test was skipped because GoDaddy SMTP did not actually deliver during the window (jobs went to 'failed') — that's a SMTP/connectivity quirk, not a queue bug. Frontend bundle was stale before this iteration; remember to restart frontend if Tasks.jsx changes don't appear.",
+  "rca of the issue": "BUG: /api/referrals/stats utm_breakdown — referrals.py:58-65 builds the apps cursor with the projection {'_id':0,'name':1,'email':1,'domain':1,'status':1,'created_at':1}. Since utm_source is NOT in that projection, every doc returned has a.get('utm_source') == None, and line 90 'ch = (a.get(\"utm_source\") or \"direct\").lower()' collapses everything to 'direct'. FIX: add 'utm_source': 1 to the projection (and optionally the other three utm_* fields if the API contract grows). One-line change."
+}

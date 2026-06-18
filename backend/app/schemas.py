@@ -80,6 +80,10 @@ class InternshipApplicationIn(BaseModel):
     resume_url: Optional[str] = None
     cover_note: Optional[str] = None
     referred_by: Optional[str] = None  # offer letter ID of referring intern
+    utm_source: Optional[str] = None
+    utm_medium: Optional[str] = None
+    utm_campaign: Optional[str] = None
+    utm_content: Optional[str] = None
     website_url: Optional[str] = None  # honeypot
 
 

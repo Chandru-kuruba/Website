@@ -49,6 +49,10 @@ export default function Internships() {
       const { data } = await api.post("/internships/apply", {
         ...form, domain: selectedDomain,
         referred_by: refCode || null,
+        utm_source: searchParams.get("utm_source") || null,
+        utm_medium: searchParams.get("utm_medium") || null,
+        utm_campaign: searchParams.get("utm_campaign") || null,
+        utm_content: searchParams.get("utm_content") || null,
       });
       setAppId(data.application_id);
       toast.success("Application received! Check your inbox.");

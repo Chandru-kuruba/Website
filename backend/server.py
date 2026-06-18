@@ -33,9 +33,11 @@ from app.routers.newsletter import router as newsletter_router
 from app.routers.followup import router as followup_router
 from app.routers.quotes import router as quotes_router
 from app.routers.referrals import router as referrals_router
+from app.routers.email_queue_admin import router as email_queue_admin_router
 
 from app.services.seed import seed_admin, seed_demo_content, seed_legal_pages
 from app.services.reminders import reminders_loop
+from app.services.email_queue import start_worker as start_email_worker
 from app.db import db
 import asyncio
 
@@ -52,6 +54,7 @@ for r in (
     followup_router,
     quotes_router,
     referrals_router,
+    email_queue_admin_router,
 ):
     app.include_router(r)
 
@@ -75,6 +78,8 @@ async def on_start():
     await seed_legal_pages()
     # Kick off background reminder loop (24h / 1h appointment reminders)
     asyncio.create_task(reminders_loop())
+    # Kick off the rate-limited, persistent email queue worker
+    start_email_worker()
 
 
 @app.on_event("shutdown")

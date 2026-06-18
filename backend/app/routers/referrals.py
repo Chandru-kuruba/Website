@@ -81,7 +81,14 @@ async def stats(offer_letter_id: str):
         "domain": a.get("domain"),
         "status": a.get("status"),
         "created_at": a.get("created_at"),
+        "utm_source": a.get("utm_source"),
     } for a in apps]
+
+    # UTM breakdown — how many came in via each channel
+    utm_breakdown: dict = {}
+    for a in apps:
+        ch = (a.get("utm_source") or "direct").lower()
+        utm_breakdown[ch] = utm_breakdown.get(ch, 0) + 1
 
     return {
         "intern": {
@@ -92,6 +99,7 @@ async def stats(offer_letter_id: str):
             "upi_id": offer.get("upi_id") or "",
         },
         "total_referrals": len(items),
+        "utm_breakdown": utm_breakdown,
         "items": items,
     }
 
@@ -300,6 +308,7 @@ async def admin_mark_payout_paid(
                     cta_label="See your referrals",
                     cta_url=f"{(_FRONT or '').rstrip('/')}/tasks",
                 ),
+                category="intern",
             )
         except Exception as e:
             logger.error(f"[PAYOUT] notify referrer email failed: {e}")

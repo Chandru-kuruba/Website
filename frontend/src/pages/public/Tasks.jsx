@@ -223,7 +223,20 @@ function ReferralPanel({ offerId, stats, onSaved }) {
   const completedCount = (stats.items || []).filter(
     (r) => r.status === "approved" || r.status === "certificate_issued"
   ).length;
-  const shareUrl = `${window.location.origin}/internships?ref=${encodeURIComponent(offerId)}`;
+
+  // UTM-tagged shareable link so we can attribute traffic from every channel.
+  const buildShareUrl = (channel) => {
+    const base = `${window.location.origin}/internships`;
+    const params = new URLSearchParams({
+      ref: offerId,
+      utm_source: channel,
+      utm_medium: "referral",
+      utm_campaign: "intern-share",
+      utm_content: offerId,
+    });
+    return `${base}?${params.toString()}`;
+  };
+  const shareUrl = buildShareUrl("direct");
   const shareText = `Apply to a paid mentored remote internship at Chand Web Technology using my referral link:`;
 
   const copyLink = async () => {
@@ -238,12 +251,25 @@ function ReferralPanel({ offerId, stats, onSaved }) {
   };
 
   const shareWhatsApp = () => {
-    const w = `https://wa.me/?text=${encodeURIComponent(`${shareText} ${shareUrl}`)}`;
+    const url = buildShareUrl("whatsapp");
+    const w = `https://wa.me/?text=${encodeURIComponent(`${shareText} ${url}`)}`;
     window.open(w, "_blank", "noopener,noreferrer");
   };
   const shareLinkedIn = () => {
-    const w = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`;
+    const url = buildShareUrl("linkedin");
+    const w = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`;
     window.open(w, "_blank", "noopener,noreferrer");
+  };
+  const shareTwitter = () => {
+    const url = buildShareUrl("twitter");
+    const w = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(url)}`;
+    window.open(w, "_blank", "noopener,noreferrer");
+  };
+  const shareEmail = () => {
+    const url = buildShareUrl("email");
+    const subject = "Paid mentored internship at Chand Web Technology";
+    const body = `${shareText}\n\n${url}\n\nLet me know if you apply — I'm referring you in.`;
+    window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   };
 
   const saveUpi = async (e) => {
@@ -311,8 +337,42 @@ function ReferralPanel({ offerId, stats, onSaved }) {
           >
             <Share2 className="w-3.5 h-3.5" /> LinkedIn
           </button>
+          <button
+            onClick={shareTwitter}
+            data-testid="ref-twitter-btn"
+            className="inline-flex items-center gap-1.5 bg-[#0A0A0A] text-white px-4 py-2.5 text-sm hover:bg-[#222]"
+          >
+            <Share2 className="w-3.5 h-3.5" /> X / Twitter
+          </button>
+          <button
+            onClick={shareEmail}
+            data-testid="ref-email-btn"
+            className="inline-flex items-center gap-1.5 bg-[#4B5563] text-white px-4 py-2.5 text-sm hover:bg-[#374151]"
+          >
+            <Share2 className="w-3.5 h-3.5" /> Email
+          </button>
         </div>
       </div>
+
+      {/* UTM hint — tells the intern why these links look long */}
+      <div className="mt-2 text-[11px] text-[#6B7280] font-mono tracking-tight">
+        Every share carries a unique UTM tag — we see exactly which channel each applicant came from.
+      </div>
+
+      {/* UTM breakdown chips */}
+      {stats.utm_breakdown && Object.keys(stats.utm_breakdown).length > 0 && (
+        <div className="mt-4 flex flex-wrap gap-2" data-testid="ref-utm-breakdown">
+          {Object.entries(stats.utm_breakdown).map(([channel, count]) => (
+            <div
+              key={channel}
+              className="inline-flex items-center gap-2 bg-[#FAFAFA] border border-border px-3 py-1.5 text-xs"
+            >
+              <span className="font-mono-tag uppercase tracking-widest text-[#6B7280]">{channel}</span>
+              <span className="font-display font-bold text-[#0A0A0A]">{count}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* UPI ID input + 10% payout note */}
       <form onSubmit={saveUpi} className="mt-6 bg-[#FFF8E1] border border-[#FFD43B] p-4 grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3">

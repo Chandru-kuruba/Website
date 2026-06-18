@@ -315,6 +315,7 @@ async def _notify_interns_task_open(task: dict) -> None:
                 cta_label="Open Task Portal",
                 cta_url=tasks_url,
             ),
+            category="intern",
         )
         sent += 1
     await db.task_open_notify_log.insert_one({

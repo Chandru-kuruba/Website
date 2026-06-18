@@ -156,7 +156,7 @@ async def admin_broadcast(payload: BroadcastIn, _: dict = Depends(require_admin)
             cta_label=payload.cta_label,
             cta_url=payload.cta_url,
         )
-        send_email_async(sub["email"], payload.subject, html)
+        send_email_async(sub["email"], payload.subject, html, category="newsletter")
         total += 1
         # Tiny yield so the event loop stays responsive on huge lists
         if total % 50 == 0:
