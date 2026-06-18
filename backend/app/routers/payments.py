@@ -123,32 +123,93 @@ async def verify_payment(payload: PaymentVerifyIn):
 
 @router.post("/payments/webhook")
 async def razorpay_webhook(request: Request):
-    """Optional webhook for redundancy — Razorpay POSTs payment events here."""
+    """Razorpay webhook handler.
+
+    SECURITY: If RAZORPAY_WEBHOOK_SECRET is set in env, every event MUST be
+    HMAC-signed correctly. If the secret is not set, the endpoint refuses all
+    events (so we never act on unverified data in production).
+    """
     payload_bytes = await request.body()
     signature = request.headers.get("X-Razorpay-Signature", "")
-    if RAZORPAY_WEBHOOK_SECRET:
-        expected = hmac.new(
-            RAZORPAY_WEBHOOK_SECRET.encode("utf-8"), payload_bytes, hashlib.sha256
-        ).hexdigest()
-        if not hmac.compare_digest(expected, signature):
-            raise HTTPException(400, "Invalid webhook signature")
+
+    if not RAZORPAY_WEBHOOK_SECRET:
+        logger.warning("[RZP-WEBHOOK] rejected: RAZORPAY_WEBHOOK_SECRET is not configured")
+        raise HTTPException(503, "Webhook secret not configured on server")
+    if not signature:
+        raise HTTPException(400, "Missing X-Razorpay-Signature header")
+    expected = hmac.new(
+        RAZORPAY_WEBHOOK_SECRET.encode("utf-8"), payload_bytes, hashlib.sha256
+    ).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        logger.warning(f"[RZP-WEBHOOK] invalid signature from {request.client.host if request.client else '?'}")
+        raise HTTPException(400, "Invalid webhook signature")
+
     try:
         import json as _json
         event = _json.loads(payload_bytes.decode("utf-8"))
-        if event.get("event") in ("payment.captured", "order.paid"):
-            payment = event.get("payload", {}).get("payment", {}).get("entity", {})
-            notes = payment.get("notes", {})
-            cert_id = notes.get("certificate_id")
-            if cert_id:
+    except Exception as e:
+        logger.warning(f"[RZP-WEBHOOK] parse failed: {e}")
+        raise HTTPException(400, "Bad JSON")
+
+    event_name = event.get("event") or ""
+    event_id = event.get("id") or f"evt_{now_utc().isoformat()}"
+
+    # Idempotency: never act on the same event_id twice
+    seen = await db.webhook_events.find_one({"_id": event_id})
+    if seen:
+        return {"received": True, "duplicate": True, "event": event_name}
+    await db.webhook_events.insert_one({
+        "_id": event_id,
+        "event": event_name,
+        "received_at": now_utc().isoformat(),
+    })
+
+    payment = (event.get("payload", {}).get("payment", {}) or {}).get("entity", {}) or {}
+    order = (event.get("payload", {}).get("order", {}) or {}).get("entity", {}) or {}
+    refund = (event.get("payload", {}).get("refund", {}) or {}).get("entity", {}) or {}
+    notes = payment.get("notes") or order.get("notes") or {}
+    cert_id = notes.get("certificate_id")
+
+    try:
+        if event_name in ("payment.captured", "order.paid") and cert_id:
+            await db.certificates.update_one(
+                {"certificate_id": cert_id},
+                {"$set": {
+                    "paid": True,
+                    "paid_at": now_utc().isoformat(),
+                    "razorpay_payment_id": payment.get("id"),
+                    "razorpay_order_id": payment.get("order_id") or order.get("id"),
+                    "payment_method": "razorpay-webhook",
+                    "last_webhook_event": event_name,
+                }},
+            )
+        elif event_name == "payment.failed" and cert_id:
+            await db.certificates.update_one(
+                {"certificate_id": cert_id},
+                {"$set": {
+                    "payment_failed": True,
+                    "payment_failed_at": now_utc().isoformat(),
+                    "payment_failure_reason": payment.get("error_description") or payment.get("error_code"),
+                    "last_webhook_event": event_name,
+                }},
+            )
+        elif event_name in ("refund.processed", "refund.created"):
+            payment_id = refund.get("payment_id") or payment.get("id")
+            if payment_id:
                 await db.certificates.update_one(
-                    {"certificate_id": cert_id},
+                    {"razorpay_payment_id": payment_id},
                     {"$set": {
-                        "paid": True,
-                        "paid_at": now_utc().isoformat(),
-                        "razorpay_payment_id": payment.get("id"),
-                        "payment_method": "razorpay-webhook",
+                        "refunded": True,
+                        "refunded_at": now_utc().isoformat(),
+                        "refund_id": refund.get("id"),
+                        "refund_amount_paise": refund.get("amount"),
+                        "last_webhook_event": event_name,
                     }},
                 )
+        else:
+            logger.info(f"[RZP-WEBHOOK] ignoring event '{event_name}'")
     except Exception as e:
-        logger.warning(f"webhook parse failed: {e}")
-    return {"received": True}
+        logger.error(f"[RZP-WEBHOOK] handler error for {event_name}: {e}")
+
+    logger.info(f"[RZP-WEBHOOK] processed event '{event_name}' (id={event_id})")
+    return {"received": True, "event": event_name}
