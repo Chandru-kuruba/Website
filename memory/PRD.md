@@ -16,6 +16,22 @@ Cloned from: https://github.com/Chandru-kuruba/Website/tree/4-push (branch: `4-p
 - Email: `admin@chandwebtech.com`
 - Password: `ChandAdmin@2026`
 
+### Iteration 3 — Pluggable email provider (SMTP ⇄ Resend) admin panel (2026-06-18)
+1. **DB-backed provider config** (`/app/backend/app/services/email_provider.py`):
+   - Singleton in Mongo collection `email_provider_config` — `{provider, resend_api_key, resend_from, resend_reply_to}`.
+   - 10-sec in-process cache, hot-swap on save (no restart needed).
+   - `send_email()` checks the active provider on every call. If Resend send fails (bad key, unverified domain, …) it auto-falls-back to SMTP for that one email.
+2. **`resend==2.32.2`** added to `requirements.txt` (installed via `--no-deps`).
+3. **Admin endpoints**:
+   - `GET /api/admin/email-provider` — returns config with API key masked.
+   - `PUT /api/admin/email-provider` — saves; leaving `resend_api_key` blank keeps the existing key.
+   - `POST /api/admin/email-provider/test` — sends a real test email NOW (bypasses queue), supports `provider_override` to test either lane.
+4. **Admin UI** at `/admin/email-provider` (`AdminEmailProvider.jsx`):
+   - Toggle: SMTP / Resend, with each card showing per-provider quotas (500/day SMTP · 3k-mo free / 50k-mo $20 Resend).
+   - Inputs for API key (password type, never re-populated), From address, Reply-To.
+   - Test-send panel with three buttons: Active / SMTP / Resend.
+   - Quick reference card.
+
 ## What's been implemented
 
 ### Iteration 1 — Initial clone & boot (2026-06-18)

@@ -28,6 +28,7 @@ import {
   Calculator,
   ToggleRight,
   Trophy,
+  Mail,
   LogOut,
 } from "lucide-react";
 
@@ -54,6 +55,7 @@ const ITEMS = [
   { to: `${ADMIN_BASE}/analytics`, label: "Analytics", icon: BarChart3 },
   { to: `${ADMIN_BASE}/visitors`, label: "Visitors", icon: Eye },
   { to: `${ADMIN_BASE}/integrations`, label: "Integrations", icon: Plug },
+  { to: `${ADMIN_BASE}/email-provider`, label: "Email Provider", icon: Mail },
   { to: `${ADMIN_BASE}/legal`, label: "Legal Pages", icon: Scale },
   { to: `${ADMIN_BASE}/security`, label: "Security & 2FA", icon: ShieldCheck },
 ];

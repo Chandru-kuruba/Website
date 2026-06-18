@@ -114,6 +114,17 @@ def send_email(
     text_body: Optional[str] = None,
     attachments: Optional[List[Dict]] = None,
 ) -> bool:
+    # Provider switch — DB-controlled, no restart needed.
+    try:
+        from app.services.email_provider import get_active_provider, send_via_resend
+        if get_active_provider() == "resend":
+            ok = send_via_resend(to_email, subject, html_body, text_body, attachments)
+            if ok:
+                return True
+            logger.info("[EMAIL] Resend send failed — falling back to SMTP for this send")
+    except Exception as e:  # pragma: no cover
+        logger.error(f"[EMAIL] provider lookup failed, defaulting to SMTP :: {e}")
+
     smtp_host = SMTP_HOST
     smtp_port = SMTP_PORT or 587
     smtp_user = SMTP_USER
