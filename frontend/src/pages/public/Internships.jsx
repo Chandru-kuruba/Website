@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { INTERNSHIP_GROUPS } from "../../lib/constants";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { ArrowUpRight, CheckCircle2, Search, Lock, Calendar } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Search, Lock, Calendar, Sparkles } from "lucide-react";
 import SEO, { breadcrumbLd } from "../../components/SEO";
 
 export default function Internships() {
+  const [searchParams] = useSearchParams();
+  const refCode = searchParams.get("ref") || "";
+  const [referrer, setReferrer] = useState(null);
   const [filter, setFilter] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [selectedDomain, setSelectedDomain] = useState("");
@@ -21,7 +24,12 @@ export default function Internships() {
 
   useEffect(() => {
     api.get("/internships/settings").then(({ data }) => setSettings(data)).catch(() => setSettings({ is_open: true }));
-  }, []);
+    if (refCode) {
+      api.get(`/referrals/lookup?code=${encodeURIComponent(refCode)}`)
+        .then(({ data }) => { if (data.valid) setReferrer(data); })
+        .catch(() => {});
+    }
+  }, [refCode]);
 
   const isOpen = settings?.is_open !== false;
 
@@ -38,7 +46,10 @@ export default function Internships() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const { data } = await api.post("/internships/apply", { ...form, domain: selectedDomain });
+      const { data } = await api.post("/internships/apply", {
+        ...form, domain: selectedDomain,
+        referred_by: refCode || null,
+      });
       setAppId(data.application_id);
       toast.success("Application received! Check your inbox.");
     } catch (e2) {
@@ -147,6 +158,12 @@ export default function Internships() {
               6 to 12 weeks. Remote. 30+ domains. Mentors who actually ship. Certificate on completion.
             </p>
             <ApplicationStatusBanner settings={settings} />
+            {referrer && (
+              <div data-testid="referrer-banner" className="mt-4 inline-flex items-center gap-2 border border-[#FFD43B] bg-[#FFF8E1] px-4 py-2 text-sm">
+                <Sparkles className="w-4 h-4 text-[#664D00]" />
+                <span><b>{referrer.referrer_name}</b> from <b>{referrer.referrer_domain}</b> referred you. Apply below to get a head-start.</span>
+              </div>
+            )}
           </div>
           <div className="md:col-span-4 bg-[#0A0A0A] text-white p-6 grid grid-cols-2 gap-4">
             {[

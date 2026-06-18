@@ -37,6 +37,20 @@ async def apply_internship(payload: InternshipApplicationIn, request: Request):
     doc["application_id"] = app_id
     doc["status"] = "pending"
     doc["created_at"] = now_utc().isoformat()
+
+    # Validate referral code (if any): must match a real offer letter
+    ref_code = (doc.get("referred_by") or "").strip()
+    if ref_code:
+        ref_offer = await db.offer_letters.find_one({"offer_id": ref_code}, {"_id": 0})
+        if ref_offer:
+            doc["referred_by"] = ref_code
+            doc["referrer_name"] = ref_offer.get("student_name")
+            doc["referrer_domain"] = ref_offer.get("domain")
+        else:
+            doc.pop("referred_by", None)  # silently drop bad codes (no error to the applicant)
+    else:
+        doc.pop("referred_by", None)
+
     await db.internship_applications.insert_one(doc)
 
     wa = await db.whatsapp_groups.find_one({"domain": payload.domain})

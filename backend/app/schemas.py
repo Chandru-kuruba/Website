@@ -79,6 +79,7 @@ class InternshipApplicationIn(BaseModel):
     github: Optional[str] = None
     resume_url: Optional[str] = None
     cover_note: Optional[str] = None
+    referred_by: Optional[str] = None  # offer letter ID of referring intern
     website_url: Optional[str] = None  # honeypot
 
 

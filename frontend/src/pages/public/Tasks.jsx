@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   ArrowUpRight, Download, FileText, ShieldCheck, Calendar,
   CheckCircle2, Lock, Upload, X, Clock, AlertTriangle, XCircle,
+  Share2, Copy, Users,
 } from "lucide-react";
 
 export default function Tasks() {
@@ -432,6 +433,11 @@ function SubmitWorkModal({ offerId, week, domain, existing, onClose, onSubmitted
             <Upload className="w-4 h-4" /> {busy ? "Uploading…" : `Submit Week ${week} Work`}
           </button>
         </div>
+      </form>
+    </div>
+  );
+}
+     </div>
       </form>
     </div>
   );
