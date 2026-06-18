@@ -41,6 +41,7 @@ import AdminQuotes from "@/pages/admin/AdminQuotes";
 import AdminCertificates from "@/pages/admin/AdminCertificates";
 import AdminCertificateTemplate from "@/pages/admin/AdminCertificateTemplate";
 import AdminOfferLetters from "@/pages/admin/AdminOfferLetters";
+import AdminReferrals from "@/pages/admin/AdminReferrals";
 import AdminProjects from "@/pages/admin/AdminProjects";
 import AdminBlog from "@/pages/admin/AdminBlog";
 import AdminTestimonials from "@/pages/admin/AdminTestimonials";
@@ -109,6 +110,7 @@ function App() {
             <Route path="certificates" element={<AdminCertificates />} />
             <Route path="certificate-template" element={<AdminCertificateTemplate />} />
             <Route path="offer-letters" element={<AdminOfferLetters />} />
+            <Route path="referrals" element={<AdminReferrals />} />
             <Route path="projects" element={<AdminProjects />} />
             <Route path="blog" element={<AdminBlog />} />
             <Route path="testimonials" element={<AdminTestimonials />} />

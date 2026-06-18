@@ -154,9 +154,16 @@ async def _send_daily_task_reminders() -> None:
         if not config or not config.get("is_open"):
             continue
 
-        # Tasks uploaded for this domain (week → task)
+        # Tasks uploaded for this domain (week → task) — only OPEN tasks
+        now_iso = datetime.now(timezone.utc).isoformat()
         tasks_cur = db.tasks.find(
-            {"domain": domain}, {"_id": 0, "pdf_b64": 0}
+            {
+                "domain": domain,
+                "$or": [
+                    {"is_open": True},
+                    {"scheduled_open_at": {"$ne": None, "$lte": now_iso}},
+                ],
+            }, {"_id": 0, "pdf_b64": 0}
         ).sort("week_number", 1)
         tasks = [t async for t in tasks_cur]
         if not tasks:
@@ -361,8 +368,11 @@ async def _send_post_meeting_followups() -> None:
 async def reminders_loop() -> None:
     """Forever loop. Kicks off on app startup."""
     logger.info("[REMINDERS] background loop started")
+    # Lazy import to avoid circular dependency at module load.
+    from app.routers.tasks import open_scheduled_tasks
     while True:
         try:
+            await open_scheduled_tasks()
             await _send_due_reminders(24, "reminder_24h_sent", "in 24 hours")
             await _send_due_reminders(1, "reminder_1h_sent", "in 1 hour")
             await _send_daily_task_reminders()

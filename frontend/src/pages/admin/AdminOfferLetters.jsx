@@ -331,11 +331,11 @@ export default function AdminOfferLetters() {
           <div ref={tableRef} className="bg-[#0A0A0A] border border-white/10 overflow-x-auto">
             <table className="w-full text-sm" data-testid="ol-table">
               <thead className="bg-white/5">
-                <tr><Th>Offer ID</Th><Th>Student</Th><Th>Domain</Th><Th>Issue Date</Th><Th></Th></tr>
+                <tr><Th>Offer ID</Th><Th>Student</Th><Th>Domain</Th><Th>Issue Date</Th><Th>Refer?</Th><Th></Th></tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
-                  <tr><td colSpan={5} className="p-6 text-center text-white/40 font-mono-tag">No offer letters issued yet.</td></tr>
+                  <tr><td colSpan={6} className="p-6 text-center text-white/40 font-mono-tag">No offer letters issued yet.</td></tr>
                 )}
                 {rows.map((l) => (
                   <tr key={l.id} className="border-t border-white/10" data-testid={`ol-row-${l.id}`}>
@@ -343,6 +343,28 @@ export default function AdminOfferLetters() {
                     <Td>{l.student_name}</Td>
                     <Td>{l.domain}</Td>
                     <Td className="font-mono-tag text-xs">{l.issue_date}</Td>
+                    <Td>
+                      <button
+                        onClick={async () => {
+                          try {
+                            await api.put(`/admin/offer-letters/${encodeURIComponent(l.offer_id)}/can-refer`, { can_refer: !l.can_refer });
+                            toast.success(l.can_refer ? "Referrals disabled" : "Referrals enabled");
+                            load();
+                          } catch (e) {
+                            toast.error(formatApiError(e.response?.data?.detail) || e.message);
+                          }
+                        }}
+                        data-testid={`ol-can-refer-${l.id}`}
+                        className={`px-2.5 py-1 text-[11px] font-medium ${
+                          l.can_refer
+                            ? "bg-green-500/20 text-green-300"
+                            : "bg-white/10 text-white/50 hover:bg-white/20"
+                        }`}
+                        title="Allow this intern to share their referral link"
+                      >
+                        {l.can_refer ? "Enabled" : "Disabled"}
+                      </button>
+                    </Td>
                     <Td>
                       <div className="flex items-center gap-3 flex-wrap">
                         <button

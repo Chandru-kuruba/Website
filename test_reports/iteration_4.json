@@ -1,0 +1,44 @@
+{
+  "summary": "First testing pass on referral + task-visibility feature batch. Backend 14/15 pytest passing (93%). Frontend: Tasks public referral panel, mobile nav, admin Referrals page, admin Offer Letters Refer? column, and admin Tasks visibility row all WORK. Two real issues found: (1) sidebar is missing the data-testid=admin-nav-referrals link (no 'Referrals' entry in AdminLayout ITEMS array, so the page is reachable only by typing the URL); (2) /api/admin/tasks returns legacy task documents (week 3 & 4) without the new is_open / scheduled_open_at keys. Also the upload-modal data-testids (upload-mode-now/schedule/draft, upload-schedule-at) could not be located on /admin/tasks — the page uses inline 'Replace PDF' buttons instead of an upload modal.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/admin/tasks", "issue": "Legacy task documents (ids 0506104a-..., 4222c0e4-...) returned WITHOUT the is_open and scheduled_open_at keys — frontend treats them as undefined, breaking visibility row UI for older tasks. Backfill on read or migration needed."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AdminLayout sidebar", "issue": "No 'Referrals' entry in ITEMS[] in /app/frontend/src/components/layout/AdminLayout.jsx → data-testid='admin-nav-referrals' link is missing. /admin/referrals page exists but admins can only reach it by typing the URL.", "selector": "[data-testid=admin-nav-referrals]", "priority": "HIGH"},
+      {"component": "AdminTasks upload flow", "issue": "Expected data-testid attributes upload-mode-now / upload-mode-schedule / upload-mode-draft / upload-schedule-at were not found. The page only exposes inline 'Replace PDF' buttons; no Upload modal opens from /admin/tasks. Either the modal isn't wired up or the testids are missing.", "selector": "[data-testid^=upload-mode-]", "priority": "MEDIUM"},
+      {"component": "AdminTasks week cards", "issue": "Schedule input uses the browser's default datetime picker (mm/dd/yyyy, --:-- --) instead of a shadcn calendar component.", "selector": "input[type=datetime-local]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration4.py",
+    "/app/test_reports/pytest/iteration_4.xml"
+  ],
+  "action_items": [
+    "Add { to: `${ADMIN_BASE}/referrals`, label: 'Referrals', icon: Trophy } to ITEMS in /app/frontend/src/components/layout/AdminLayout.jsx so the data-testid=admin-nav-referrals sidebar link is rendered.",
+    "Backfill / default is_open=false and scheduled_open_at=null when serializing tasks in GET /api/admin/tasks so legacy docs (week 3 & 4) expose visibility fields. Without it the AdminTasks UI cannot toggle those weeks.",
+    "Wire up the Upload modal with data-testids upload-mode-now / upload-mode-schedule / upload-mode-draft / upload-schedule-at on /admin/tasks (currently only 'Replace PDF' inline exists).",
+    "Replace browser-default mm/dd/yyyy datetime input on schedule field with the shadcn Calendar/datetime-picker component."
+  ],
+  "critical_code_review_comments": [
+    "AdminLayout.jsx ITEMS array omits the new Referrals route — feature was added in App.js routing but not in navigation; results in missing testid and discoverability gap.",
+    "tasks.py admin list endpoint does not normalize legacy docs — recommended: at serialization time do `task.setdefault('is_open', False); task.setdefault('scheduled_open_at', None)`.",
+    "Test request used wrong OFFER_ID (CWT-OL-202606-A6735A) — actual seeded id is CWT-OL-202606-FED595. Main agent should keep the docs aligned with seed data.",
+    "/api/admin/offer-letters/{letter_id}/pdf accepts the internal UUID id, NOT the offer_id string. Naming letter_id suggests the offer_id; consider renaming the path param or accepting both."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration4.py"
+  ],
+  "success_rate": {"backend": "93%", "frontend": "~80%"},
+  "test_credentials": "admin@chandwebtech.com / ChandAdmin@2026 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "Created via API during tests: 2 internship applications (TEST_ prefixed emails: test_ref_apply@example.com and test_ref_referred@example.com). Also persisted UPI 'tester@upi' on offer letter CWT-OL-202606-FED595. Toggled can_refer multiple times (ends up True).",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Real offer_id is CWT-OL-202606-FED595, not CWT-OL-202606-A6735A. Admin URL base is /manage-cwt-portal-2026 (see /app/frontend/src/lib/adminPath.js), NOT /admin. /api/admin/offer-letters/{id}/pdf uses the document UUID id, not offer_id. Tests live in /app/backend/tests/test_iteration4.py and can be re-run with: pytest backend/tests/test_iteration4.py -v",
+  "rca of the issue": "Sidebar missing admin-nav-referrals: AdminLayout.jsx ITEMS list was not updated when AdminReferrals route was added in App.js. Reproduction: log into /manage-cwt-portal-2026/login → inspect sidebar — no 'Referrals' entry. Mitigation: add ITEMS entry. ── Legacy tasks missing is_open: documents created before the visibility feature don't have these fields; the router returns them as-is. Mitigation: use $set on existing docs in a one-time migration or defaults in the response serializer."
+}

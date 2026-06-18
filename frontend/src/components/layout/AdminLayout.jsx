@@ -27,6 +27,7 @@ import {
   Webhook,
   Calculator,
   ToggleRight,
+  Trophy,
   LogOut,
 } from "lucide-react";
 

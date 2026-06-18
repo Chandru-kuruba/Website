@@ -96,17 +96,13 @@ export default function PublicLayout() {
                   {n.label}
                 </Link>
               ))}
-              {/* Show footer portal items in mobile menu too */}
-              {FOOTER_PORTALS.map((n) => (
-                <Link
-                  key={n.to}
-                  to={n.to}
-                  data-testid={`mobile-nav-${n.label.toLowerCase().replace(/\s/g, "-")}`}
-                  className="py-3 text-sm font-medium border-b border-border last:border-0 text-[#4B5563]"
-                >
-                  {n.label}
-                </Link>
-              ))}
+              <Link
+                to="/quote"
+                data-testid="mobile-nav-quote"
+                className="mt-3 inline-flex items-center justify-center gap-1 bg-[#111827] text-white px-4 py-2.5 text-sm font-medium hover:bg-[#002FA7] transition-colors duration-200"
+              >
+                Get a Quote <ArrowUpRight className="w-4 h-4" />
+              </Link>
             </div>
           </div>
         )}

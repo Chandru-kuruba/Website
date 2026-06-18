@@ -217,15 +217,91 @@ def _offer_letter_values(letter: Dict) -> Dict[str, str]:
 
 async def build_offer_letter_pdf(offer: Dict, frontend_url: str) -> Optional[bytes]:
     tpl = await db.doc_templates.find_one({"type": "offer_letter"})
-    if not tpl:
+    if tpl:
+        pages = tpl.get("svg_pages") or []
+        if not pages and tpl.get("svg"):
+            pages = [{"background_b64": "", "svg": tpl["svg"]}]
+        if pages:
+            values = _offer_letter_values(offer)
+            pdf = render_template_pdf(pages, values)
+            if pdf:
+                return pdf
+    # Fallback: plain-text PDF so admin always gets a deliverable file.
+    return _build_offer_letter_fallback_pdf(offer)
+
+
+def _build_offer_letter_fallback_pdf(offer: Dict) -> Optional[bytes]:
+    """Render a clean plain-text offer letter using fpdf2. Used when the SVG
+    template hasn't been configured yet, so admins still get a usable PDF."""
+    try:
+        from fpdf import FPDF
+    except Exception as e:
+        logger.warning(f"fpdf2 unavailable for offer-letter fallback: {e}")
         return None
-    pages = tpl.get("svg_pages") or []
-    if not pages and tpl.get("svg"):
-        pages = [{"background_b64": "", "svg": tpl["svg"]}]
-    if not pages:
+    try:
+        v = _offer_letter_values(offer)
+        pdf = FPDF(orientation="P", unit="mm", format="A4")
+        pdf.set_auto_page_break(auto=True, margin=20)
+        pdf.add_page()
+
+        # Header
+        pdf.set_font("Helvetica", "B", 18)
+        pdf.set_text_color(10, 10, 10)
+        pdf.cell(0, 10, "CHAND WEB TECHNOLOGY PRIVATE LIMITED", new_x="LMARGIN", new_y="NEXT", align="L")
+        pdf.set_font("Helvetica", "", 9)
+        pdf.set_text_color(90, 90, 90)
+        pdf.cell(0, 5, "CIN U62012KA2025PTC201894  |  Bengaluru, Karnataka, India", new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(0, 5, "info@chandwebtechnology.com  |  chandwebtechnology.com", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(6)
+        pdf.set_draw_color(0, 47, 167)
+        pdf.set_line_width(0.6)
+        pdf.line(20, pdf.get_y(), 190, pdf.get_y())
+        pdf.ln(8)
+
+        # Title block
+        pdf.set_text_color(10, 10, 10)
+        pdf.set_font("Helvetica", "B", 22)
+        pdf.cell(0, 10, "Internship Offer Letter", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", "", 10)
+        pdf.set_text_color(80, 80, 80)
+        pdf.cell(0, 6, f"Offer ID: {v.get('offer_id','')}", new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(0, 6, f"Issue Date: {v.get('issue_date','')}", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(8)
+
+        # Body
+        pdf.set_text_color(20, 20, 20)
+        pdf.set_font("Helvetica", "", 11)
+        pdf.multi_cell(0, 6, f"Dear {v.get('student_name','')},")
+        pdf.ln(2)
+        body = (
+            f"We are pleased to offer you an internship in the role of "
+            f"{v.get('domain','')} at Chand Web Technology Private Limited.\n\n"
+            f"Duration: {v.get('start_date','')} to {v.get('end_date','')}.\n"
+            f"Stipend / Allowance: {v.get('stipend') or v.get('allowance') or 'As per company policy.'}\n\n"
+            f"This internship is a learning-led role. You will be assigned weekly tasks via your "
+            f"intern portal at /tasks using this Offer ID. On successful completion you will receive "
+            f"a verifiable digital completion certificate.\n\n"
+            f"Please confirm your acceptance by replying to this email. We look forward to having you on the team.\n"
+        )
+        pdf.multi_cell(0, 6, body)
+        pdf.ln(8)
+
+        # Signature
+        pdf.set_font("Helvetica", "", 11)
+        pdf.multi_cell(0, 6, "Warm regards,")
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.multi_cell(0, 6, "Chandru")
+        pdf.set_font("Helvetica", "", 10)
+        pdf.set_text_color(90, 90, 90)
+        pdf.multi_cell(0, 5, "Founder · Chand Web Technology Private Limited")
+
+        out = pdf.output(dest="S")
+        if isinstance(out, str):
+            out = out.encode("latin-1")
+        return bytes(out)
+    except Exception as e:
+        logger.error(f"Offer-letter fallback PDF generation failed: {e}")
         return None
-    values = _offer_letter_values(offer)
-    return render_template_pdf(pages, values)
 
 
 async def build_certificate_pdf(cert: Dict, frontend_url: str) -> Optional[bytes]:

@@ -14,6 +14,7 @@ export default function Tasks() {
   const [result, setResult] = useState(null);
   const [submissions, setSubmissions] = useState([]);     // intern's existing submissions
   const [submitWeek, setSubmitWeek] = useState(null);     // which week's modal is open
+  const [refStats, setRefStats] = useState(null);          // referral stats for this intern
 
   const unlock = async (e) => {
     e.preventDefault();
@@ -22,7 +23,10 @@ export default function Tasks() {
     try {
       const { data } = await api.post("/tasks/unlock", { offer_letter_id: offerId.trim() });
       setResult(data);
-      await refreshSubmissions(offerId.trim());
+      await Promise.all([
+        refreshSubmissions(offerId.trim()),
+        refreshReferralStats(offerId.trim()),
+      ]);
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail) || err.message);
     } finally {
@@ -37,7 +41,14 @@ export default function Tasks() {
     } catch { /* ignore */ }
   };
 
-  const reset = () => { setResult(null); setOfferId(""); setSubmissions([]); };
+  const refreshReferralStats = async (oid) => {
+    try {
+      const { data } = await api.get(`/referrals/stats?offer_letter_id=${encodeURIComponent(oid)}`);
+      setRefStats(data);
+    } catch { setRefStats(null); }
+  };
+
+  const reset = () => { setResult(null); setOfferId(""); setSubmissions([]); setRefStats(null); };
 
   return (
     <div data-testid="tasks-page">
@@ -68,6 +79,8 @@ export default function Tasks() {
             onBack={reset}
             submissions={submissions}
             onSubmitWeek={(w) => setSubmitWeek(w)}
+            refStats={refStats}
+            onRefStatsRefresh={() => refreshReferralStats(offerId)}
           />
         )}
       </section>
@@ -130,7 +143,7 @@ const STATUS_META = {
   rejected:           { label: "Rejected",              className: "bg-red-100 text-red-800 border-red-300",          Icon: XCircle },
 };
 
-function Unlocked({ result, offerId, onBack, submissions, onSubmitWeek }) {
+function Unlocked({ result, offerId, onBack, submissions, onSubmitWeek, refStats, onRefStatsRefresh }) {
   const { intern, config, tasks } = result;
   const duration = config.duration_weeks || 0;
   const taskByWeek = {}; for (const t of tasks) taskByWeek[t.week_number] = t;
@@ -168,6 +181,15 @@ function Unlocked({ result, offerId, onBack, submissions, onSubmitWeek }) {
         <p className="mt-6 text-[#4B5563] max-w-3xl leading-relaxed">{config.description}</p>
       )}
 
+      {/* Referral block — only when admin has enabled this intern */}
+      {refStats?.intern?.can_refer && (
+        <ReferralPanel
+          offerId={offerId}
+          stats={refStats}
+          onSaved={onRefStatsRefresh}
+        />
+      )}
+
       <div className="mt-10">
         <h3 className="font-display text-2xl font-bold tracking-tight mb-6">Week-by-week tasks</h3>
 
@@ -188,6 +210,158 @@ function Unlocked({ result, offerId, onBack, submissions, onSubmitWeek }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function ReferralPanel({ offerId, stats, onSaved }) {
+  const [upi, setUpi] = useState(stats.intern.upi_id || "");
+  const [savingUpi, setSavingUpi] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const shareUrl = `${window.location.origin}/internships?ref=${encodeURIComponent(offerId)}`;
+  const shareText = `Apply to a paid mentored remote internship at Chand Web Technology using my referral link:`;
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      toast.success("Referral link copied!");
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      toast.error("Could not copy. Long-press and copy manually.");
+    }
+  };
+
+  const shareWhatsApp = () => {
+    const w = `https://wa.me/?text=${encodeURIComponent(`${shareText} ${shareUrl}`)}`;
+    window.open(w, "_blank", "noopener,noreferrer");
+  };
+  const shareLinkedIn = () => {
+    const w = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`;
+    window.open(w, "_blank", "noopener,noreferrer");
+  };
+
+  const saveUpi = async (e) => {
+    e.preventDefault();
+    if (!upi.includes("@") || upi.length < 5) { toast.error("Enter a valid UPI ID like name@bank"); return; }
+    setSavingUpi(true);
+    try {
+      await api.post("/referrals/upi", { offer_letter_id: offerId, upi_id: upi.trim() });
+      toast.success("UPI ID saved");
+      onSaved?.();
+    } catch (e2) {
+      toast.error(formatApiError(e2.response?.data?.detail) || e2.message);
+    } finally {
+      setSavingUpi(false);
+    }
+  };
+
+  return (
+    <div className="mt-8 bg-white border border-border p-6" data-testid="referral-panel">
+      <div className="flex items-start justify-between flex-wrap gap-4">
+        <div>
+          <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#002FA7]">/ Earn while you learn</div>
+          <h3 className="font-display text-2xl font-bold tracking-tight mt-1 inline-flex items-center gap-2">
+            <Users className="w-5 h-5" /> Refer & Earn
+          </h3>
+          <p className="text-sm text-[#4B5563] mt-1 max-w-2xl">
+            Share your link. For every friend who applies via your link and successfully completes
+            their internship, you get <b>10% of their certificate fee</b> paid to your UPI ID below.
+          </p>
+        </div>
+        <div className="bg-[#0A0A0A] text-white px-4 py-3" data-testid="ref-count">
+          <div className="text-[10px] uppercase tracking-widest text-white/40 font-mono-tag">Referrals</div>
+          <div className="font-display text-2xl font-bold mt-0.5 text-[#FFD43B]">{stats.total_referrals}</div>
+        </div>
+      </div>
+
+      {/* Share link */}
+      <div className="mt-5 grid grid-cols-1 md:grid-cols-[1fr_auto] gap-2">
+        <input
+          readOnly value={shareUrl}
+          data-testid="ref-link-input"
+          className="w-full px-3 py-2.5 border border-border bg-[#FAFAFA] text-xs font-mono tracking-tight text-[#4B5563]"
+          onFocus={(e) => e.target.select()}
+        />
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={copyLink}
+            data-testid="ref-copy-btn"
+            className="inline-flex items-center gap-1.5 bg-[#002FA7] text-white px-4 py-2.5 text-sm hover:bg-[#001F75]"
+          >
+            <Copy className="w-3.5 h-3.5" /> {copied ? "Copied" : "Copy"}
+          </button>
+          <button
+            onClick={shareWhatsApp}
+            data-testid="ref-whatsapp-btn"
+            className="inline-flex items-center gap-1.5 bg-[#25D366] text-white px-4 py-2.5 text-sm hover:bg-[#1da851]"
+          >
+            <Share2 className="w-3.5 h-3.5" /> WhatsApp
+          </button>
+          <button
+            onClick={shareLinkedIn}
+            data-testid="ref-linkedin-btn"
+            className="inline-flex items-center gap-1.5 bg-[#0A66C2] text-white px-4 py-2.5 text-sm hover:bg-[#084d92]"
+          >
+            <Share2 className="w-3.5 h-3.5" /> LinkedIn
+          </button>
+        </div>
+      </div>
+
+      {/* UPI ID input + 10% payout note */}
+      <form onSubmit={saveUpi} className="mt-6 bg-[#FFF8E1] border border-[#FFD43B] p-4 grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3">
+        <div>
+          <label className="text-xs font-mono-tag uppercase tracking-widest text-[#664D00] block mb-1">
+            UPI ID for payout
+          </label>
+          <input
+            value={upi}
+            onChange={(e) => setUpi(e.target.value)}
+            placeholder="yourname@upi"
+            data-testid="ref-upi-input"
+            className="w-full px-3 py-2.5 border border-border bg-white focus:outline-none focus:border-[#002FA7] text-sm font-mono tracking-tight"
+          />
+          <div className="text-[11px] text-[#664D00] mt-2 leading-snug">
+            <b>Note:</b> Payout is 10% of certificate fee for each referral who <b>successfully completes</b>
+            their internship. Funds are transferred to this UPI ID after completion.
+          </div>
+        </div>
+        <button
+          type="submit" disabled={savingUpi}
+          data-testid="ref-upi-save-btn"
+          className="self-end bg-[#0A0A0A] text-white px-5 py-2.5 text-sm hover:bg-[#002FA7] disabled:opacity-50"
+        >
+          {savingUpi ? "Saving…" : (stats.intern.upi_id ? "Update UPI" : "Save UPI")}
+        </button>
+      </form>
+
+      {/* Recent referrals */}
+      {stats.items?.length > 0 && (
+        <div className="mt-6">
+          <div className="text-xs font-mono-tag uppercase tracking-widest text-[#4B5563] mb-2">
+            Recent referrals
+          </div>
+          <div className="border border-border divide-y divide-border bg-white" data-testid="ref-list">
+            {stats.items.slice(0, 6).map((r, i) => (
+              <div key={i} className="px-4 py-3 flex items-center justify-between text-sm">
+                <div>
+                  <span className="font-medium">{r.first_name || "—"}</span>
+                  <span className="text-[#9CA3AF] ml-2 text-xs font-mono">{r.email_masked}</span>
+                </div>
+                <div className="flex items-center gap-3 text-xs">
+                  <span className="text-[#4B5563]">{r.domain}</span>
+                  <span className={`px-2 py-0.5 border ${
+                    r.status === "approved" ? "bg-green-50 text-green-800 border-green-200"
+                      : r.status === "rejected" ? "bg-red-50 text-red-800 border-red-200"
+                      : "bg-yellow-50 text-yellow-800 border-yellow-200"
+                  }`}>{r.status}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

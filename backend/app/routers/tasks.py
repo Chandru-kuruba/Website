@@ -4,19 +4,24 @@ Model:
 - `internship_settings` (singleton): controls if internship APPLICATIONS are open.
 - `domain_configs`: per-domain { duration_weeks, is_open, dates }.
 - `tasks`: per-domain per-week PDF (domain + week_number unique).
+  Each task has `is_open` (boolean) and optional `scheduled_open_at` (ISO datetime).
+  Public flow only shows tasks where is_open=true OR scheduled_open_at<=now.
 
 Public flow:
 - Intern enters Offer Letter ID → system finds offer letter → intern's domain →
-  returns domain config + all tasks for that domain ordered by week, ONLY if domain.is_open.
+  returns domain config + visible week-wise tasks for that domain (only if domain.is_open).
 """
 import base64
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response as FastAPIResponse
 from pydantic import BaseModel, Field
 
-from app.db import db
+from app.config import FRONTEND_URL
+from app.db import db, logger
+from app.services.email import render_email_template, send_email_async
 from app.services.helpers import new_id, now_utc
 from app.services.security import require_admin
 
@@ -160,6 +165,8 @@ async def admin_upload_task(
     week_number: int = Form(..., ge=1, le=52),
     title: str = Form(...),
     description: Optional[str] = Form(None),
+    is_open: bool = Form(True),
+    scheduled_open_at: Optional[str] = Form(None),
     pdf: UploadFile = File(...),
     _: dict = Depends(require_admin),
 ):
@@ -171,6 +178,14 @@ async def admin_upload_task(
     if not content.startswith(b"%PDF"):
         raise HTTPException(400, "File does not look like a valid PDF")
 
+    sched = (scheduled_open_at or "").strip() or None
+    # Validate datetime if provided
+    if sched:
+        try:
+            datetime.fromisoformat(sched.replace("Z", "+00:00"))
+        except Exception:
+            raise HTTPException(400, "scheduled_open_at must be ISO-8601 datetime")
+
     doc = {
         "id": new_id(),
         "domain": domain.strip(),
@@ -180,13 +195,154 @@ async def admin_upload_task(
         "filename": pdf.filename or f"week-{week_number}-task.pdf",
         "size_bytes": len(content),
         "pdf_b64": base64.b64encode(content).decode("ascii"),
+        "is_open": bool(is_open) and not sched,  # if scheduled, start as closed
+        "scheduled_open_at": sched,
         "created_at": now_utc().isoformat(),
     }
     # Replace any existing task at the same domain+week (one task per week)
     await db.tasks.delete_many({"domain": doc["domain"], "week_number": doc["week_number"]})
     await db.tasks.insert_one(doc)
+
+    # If task is immediately open, fire "task is ready" emails to interns of this domain
+    if doc["is_open"]:
+        try:
+            await _notify_interns_task_open(doc)
+        except Exception as e:
+            logger.error(f"[TASK NOTIFY] failed: {e}")
+
     doc.pop("pdf_b64", None)
     return _strip(doc)
+
+
+class TaskVisibilityIn(BaseModel):
+    is_open: Optional[bool] = None
+    scheduled_open_at: Optional[str] = None  # ISO datetime; empty string clears it
+
+
+@router.put("/admin/tasks/{task_id}/visibility")
+async def admin_task_visibility(
+    task_id: str, payload: TaskVisibilityIn, _: dict = Depends(require_admin)
+):
+    """Open / close / schedule an existing task. Sends notification when toggled
+    from closed → open."""
+    task = await db.tasks.find_one({"id": task_id})
+    if not task:
+        raise HTTPException(404, "Task not found")
+
+    update: dict = {"updated_at": now_utc().isoformat()}
+    notify = False
+
+    if payload.is_open is not None:
+        new_open = bool(payload.is_open)
+        if new_open and not task.get("is_open"):
+            notify = True
+        update["is_open"] = new_open
+        if new_open:
+            update["scheduled_open_at"] = None  # clear schedule on manual open
+
+    if payload.scheduled_open_at is not None:
+        sched = (payload.scheduled_open_at or "").strip() or None
+        if sched:
+            try:
+                datetime.fromisoformat(sched.replace("Z", "+00:00"))
+            except Exception:
+                raise HTTPException(400, "scheduled_open_at must be ISO-8601 datetime")
+            update["scheduled_open_at"] = sched
+            update["is_open"] = False  # closed until scheduler opens it
+            notify = False
+        else:
+            update["scheduled_open_at"] = None
+
+    await db.tasks.update_one({"id": task_id}, {"$set": update})
+
+    if notify:
+        try:
+            merged = {**task, **update}
+            await _notify_interns_task_open(merged)
+        except Exception as e:
+            logger.error(f"[TASK NOTIFY] failed: {e}")
+
+    return {"ok": True, **{k: v for k, v in update.items() if k != "updated_at"}}
+
+
+async def _notify_interns_task_open(task: dict) -> None:
+    """Email every intern whose offer letter matches this task's domain that the
+    task is live. Idempotent: writes a marker so we never re-send for same task."""
+    if not task.get("is_open"):
+        return
+    marker = await db.task_open_notify_log.find_one({"task_id": task["id"]})
+    if marker:
+        return
+    domain = (task.get("domain") or "").strip()
+    if not domain:
+        return
+    offers = await db.offer_letters.find(
+        {"domain": domain}, {"_id": 0, "student_name": 1, "student_email": 1, "offer_id": 1}
+    ).to_list(5000)
+    sent = 0
+    tasks_url = f"{(FRONTEND_URL or '').rstrip('/')}/tasks"
+    for offer in offers:
+        email = (offer.get("student_email") or "").strip()
+        if not email:
+            continue
+        week = task.get("week_number")
+        title = task.get("title") or f"Week {week} task"
+        subject = f"Week {week} task is live — let's start, {offer.get('student_name') or 'intern'}!"
+        body_html = (
+            f"<p>Hi {offer.get('student_name') or 'there'},</p>"
+            f"<p>Great news — your <b>Week {week}</b> task for <b>{domain}</b> is now open. "
+            f"Open the brief below and start working on it today.</p>"
+            f"<div style='background:#f9fafb;border-left:3px solid #002FA7;padding:14px 18px;margin:14px 0;'>"
+            f"<div style='font-size:11px;text-transform:uppercase;letter-spacing:0.15em;color:#6b7280;'>Task</div>"
+            f"<div style='font-weight:700;color:#0A0A0A;margin-top:4px;'>Week {week} — {title}</div>"
+            + (f"<div style='color:#4B5563;margin-top:4px;font-size:13px;'>{task.get('description')}</div>" if task.get('description') else "")
+            + "</div>"
+            + "<p style='margin-top:10px;'>Open your task portal, download the brief, and submit your work as a single <b>.zip</b> file.</p>"
+            + f"<p style='color:#6b7280;font-size:12px;'>Offer ID: <span style='font-family:Menlo,monospace;'>{offer.get('offer_id')}</span></p>"
+        )
+        send_email_async(
+            email,
+            subject,
+            render_email_template(
+                title=subject,
+                preheader=f"Week {week} task is now live for {domain}",
+                body_html=body_html,
+                cta_label="Open Task Portal",
+                cta_url=tasks_url,
+            ),
+        )
+        sent += 1
+    await db.task_open_notify_log.insert_one({
+        "task_id": task["id"],
+        "domain": domain,
+        "week_number": task.get("week_number"),
+        "sent_count": sent,
+        "sent_at": now_utc().isoformat(),
+    })
+    logger.info(f"[TASK NOTIFY] task {task['id']} (W{task.get('week_number')} {domain}) notified {sent} intern(s)")
+
+
+async def open_scheduled_tasks() -> int:
+    """Called by the reminders loop. Opens any task whose scheduled_open_at <= now."""
+    now_iso = now_utc().isoformat()
+    cursor = db.tasks.find({
+        "is_open": {"$ne": True},
+        "scheduled_open_at": {"$ne": None, "$lte": now_iso},
+    })
+    opened = 0
+    async for t in cursor:
+        await db.tasks.update_one(
+            {"id": t["id"]},
+            {"$set": {"is_open": True, "scheduled_open_at": None, "opened_at": now_iso}},
+        )
+        try:
+            await _notify_interns_task_open({**t, "is_open": True})
+        except Exception as e:
+            logger.error(f"[TASK NOTIFY] scheduler failed for {t.get('id')}: {e}")
+        opened += 1
+    if opened:
+        logger.info(f"[TASK SCHEDULER] opened {opened} scheduled task(s)")
+    return opened
 
 
 @router.delete("/admin/tasks/{task_id}")
@@ -241,9 +397,16 @@ async def public_unlock_tasks(payload: UnlockIn):
     if not config.get("is_open"):
         raise HTTPException(403, f"Tasks for '{intern_domain}' are currently closed.")
 
+    now_iso = now_utc().isoformat()
     tasks = (
         await db.tasks.find(
-            {"domain": intern_domain},
+            {
+                "domain": intern_domain,
+                "$or": [
+                    {"is_open": True},
+                    {"scheduled_open_at": {"$ne": None, "$lte": now_iso}},
+                ],
+            },
             {"_id": 0, "pdf_b64": 0},
         )
         .sort("week_number", 1)
@@ -265,13 +428,24 @@ async def public_unlock_tasks(payload: UnlockIn):
 
 @router.get("/tasks/file/{task_id}")
 async def public_task_download(task_id: str, offer_letter_id: str):
-    """Gated PDF download. Validates offer letter + domain match + domain open."""
+    """Gated PDF download. Validates offer letter + domain match + domain open + task open."""
     task = await db.tasks.find_one({"id": task_id})
     if not task or not task.get("pdf_b64"):
         raise HTTPException(404, "Task not found")
     config = await db.domain_configs.find_one({"domain": task.get("domain")})
     if not config or not config.get("is_open"):
         raise HTTPException(403, "This task is currently not available.")
+    # Per-task visibility
+    is_visible = bool(task.get("is_open"))
+    sched = task.get("scheduled_open_at")
+    if (not is_visible) and sched:
+        try:
+            if datetime.fromisoformat(sched.replace("Z", "+00:00")) <= datetime.now(timezone.utc):
+                is_visible = True
+        except Exception:
+            pass
+    if not is_visible:
+        raise HTTPException(403, "This task is not open yet.")
     offer = await _verify_intern(offer_letter_id)
     if (offer.get("domain") or "").strip() != task.get("domain", "").strip():
         raise HTTPException(403, "This task is not assigned to your domain.")

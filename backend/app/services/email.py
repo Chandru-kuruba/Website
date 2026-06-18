@@ -9,7 +9,7 @@ import smtplib
 import threading
 
 from app.config import (
-    LOGO_URL, PUBLIC_SITE_URL,
+    LOGO_URL, PUBLIC_SITE_URL, OFFICIAL_EMAIL,
     SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_USE_SSL,
 )
 from app.db import logger
@@ -79,7 +79,7 @@ def render_email_template(
             <div style="font-weight:600;color:#111827;">CHAND WEB TECHNOLOGY PRIVATE LIMITED</div>
             <div>Karnataka, India · Incorporated 24 April 2025</div>
             <div style="margin-top:8px;">
-              <a href="mailto:chandru@chandwebtechnology.com" style="color:#002FA7;text-decoration:none;">chandru@chandwebtechnology.com</a>
+              <a href="mailto:{OFFICIAL_EMAIL}" style="color:#002FA7;text-decoration:none;">{OFFICIAL_EMAIL}</a>
               &nbsp;·&nbsp;
               <a href="{public_site}" style="color:#002FA7;text-decoration:none;">{public_site.replace('https://','').replace('http://','')}</a>
             </div>
@@ -131,9 +131,9 @@ def send_email(
         outer["Subject"] = subject
         outer["From"] = f"Chand Web Technology <{smtp_from}>"
         outer["To"] = to_email
-        outer["Reply-To"] = "chandru@chandwebtechnology.com"
+        outer["Reply-To"] = OFFICIAL_EMAIL or "chandru@chandwebtechnology.com"
         outer["Message-ID"] = f"<{new_id()}@chandwebtechnology.com>"
-        outer["List-Unsubscribe"] = "<mailto:chandru@chandwebtechnology.com?subject=unsubscribe>"
+        outer["List-Unsubscribe"] = f"<mailto:{OFFICIAL_EMAIL or 'chandru@chandwebtechnology.com'}?subject=unsubscribe>"
         outer["X-Mailer"] = "Chand Web Tech Platform"
         outer["MIME-Version"] = "1.0"
 

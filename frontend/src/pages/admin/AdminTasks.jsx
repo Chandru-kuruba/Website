@@ -3,7 +3,7 @@ import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Plus, Trash2, Upload, FileText, Lock, Unlock, Save, X,
-  CheckCircle2, Search, AlertCircle,
+  CheckCircle2, Search, AlertCircle, Calendar, Eye, EyeOff,
 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import { INTERNSHIP_GROUPS } from "../../lib/constants";
@@ -209,6 +209,26 @@ function DomainPanel({ config, tasks, onChanged }) {
     onChanged();
   };
 
+  const toggleTaskOpen = async (task) => {
+    try {
+      await api.put(`/admin/tasks/${task.id}/visibility`, { is_open: !task.is_open });
+      toast.success(task.is_open ? "Task closed (hidden from interns)" : "Task is now LIVE — interns notified");
+      onChanged();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || e.message);
+    }
+  };
+
+  const scheduleTask = async (task, isoDatetime) => {
+    try {
+      await api.put(`/admin/tasks/${task.id}/visibility`, { scheduled_open_at: isoDatetime || "" });
+      toast.success(isoDatetime ? "Task scheduled to auto-open" : "Schedule cleared");
+      onChanged();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || e.message);
+    }
+  };
+
   return (
     <div data-testid="domain-panel">
       <div className="p-5 border-b border-white/10 flex items-center justify-between flex-wrap gap-3">
@@ -308,6 +328,15 @@ function DomainPanel({ config, tasks, onChanged }) {
                   </button>
                 )}
               </div>
+
+              {task && (
+                <TaskVisibilityRow
+                  task={task}
+                  week={week}
+                  onToggle={() => toggleTaskOpen(task)}
+                  onSchedule={(iso) => scheduleTask(task, iso)}
+                />
+              )}
             </div>
           ))}
         </div>
@@ -321,6 +350,66 @@ function DomainPanel({ config, tasks, onChanged }) {
           onClose={() => setUploadWeek(null)}
           onUploaded={() => { setUploadWeek(null); onChanged(); }}
         />
+      )}
+    </div>
+  );
+}
+
+function TaskVisibilityRow({ task, week, onToggle, onSchedule }) {
+  const sched = task.scheduled_open_at || "";
+  // <input type="datetime-local"> wants "YYYY-MM-DDTHH:MM"
+  const localValue = sched ? sched.slice(0, 16) : "";
+
+  const isLive = !!task.is_open;
+  const status = isLive
+    ? { label: "LIVE", cls: "bg-green-500/20 text-green-300 border-green-500/30", Icon: Eye }
+    : sched
+      ? { label: "SCHEDULED", cls: "bg-yellow-500/20 text-yellow-300 border-yellow-500/30", Icon: Calendar }
+      : { label: "HIDDEN", cls: "bg-white/10 text-white/60 border-white/10", Icon: EyeOff };
+
+  return (
+    <div className="mt-3 border-t border-white/10 pt-3" data-testid={`task-visibility-${week}`}>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className={`inline-flex items-center gap-1.5 border px-2 py-1 text-[10px] font-mono-tag uppercase tracking-widest ${status.cls}`}>
+          <status.Icon className="w-3 h-3" /> {status.label}
+        </span>
+        <button
+          onClick={onToggle}
+          data-testid={`toggle-task-open-${week}`}
+          className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium transition-colors duration-200 ${
+            isLive ? "bg-red-500/20 text-red-300 hover:bg-red-500/30"
+                  : "bg-green-500/20 text-green-300 hover:bg-green-500/30"
+          }`}
+        >
+          {isLive ? (<><Lock className="w-3 h-3" /> Close</>) : (<><Unlock className="w-3 h-3" /> Open now</>)}
+        </button>
+      </div>
+      <div className="mt-2 grid grid-cols-[1fr_auto] gap-2 items-center">
+        <input
+          type="datetime-local"
+          defaultValue={localValue}
+          data-testid={`schedule-open-${week}`}
+          className="bg-[#0A0A0A] border border-white/10 px-2 py-1 text-[11px] text-white/80 focus:outline-none focus:border-[#002FA7]"
+          onBlur={(e) => {
+            const v = e.target.value;
+            // ISO with seconds + 'Z' for UTC interpretation? keep local — backend parses fromisoformat.
+            const iso = v ? new Date(v).toISOString() : "";
+            if (iso !== sched) onSchedule(iso);
+          }}
+        />
+        {sched && (
+          <button
+            onClick={() => onSchedule("")}
+            data-testid={`clear-schedule-${week}`}
+            className="text-[10px] text-white/40 hover:text-white border border-white/10 px-2 py-1"
+            title="Clear schedule"
+          >Clear</button>
+        )}
+      </div>
+      {sched && !isLive && (
+        <div className="text-[10px] text-white/40 mt-1 font-mono-tag">
+          Auto-opens at {new Date(sched).toLocaleString()}
+        </div>
       )}
     </div>
   );
@@ -476,6 +565,8 @@ function UploadModal({ domain, week, existing, onClose, onUploaded }) {
   const [title, setTitle] = useState(existing?.title || `Week ${week} — `);
   const [description, setDescription] = useState(existing?.description || "");
   const [file, setFile] = useState(null);
+  const [openMode, setOpenMode] = useState(existing?.scheduled_open_at ? "schedule" : (existing?.is_open === false ? "draft" : "now"));
+  const [scheduleAt, setScheduleAt] = useState(existing?.scheduled_open_at ? existing.scheduled_open_at.slice(0, 16) : "");
   const [busy, setBusy] = useState(false);
   const fileRef = useRef();
 
@@ -490,6 +581,10 @@ function UploadModal({ domain, week, existing, onClose, onUploaded }) {
       fd.append("title", title);
       if (description) fd.append("description", description);
       fd.append("pdf", file);
+      fd.append("is_open", openMode === "now" ? "true" : "false");
+      if (openMode === "schedule" && scheduleAt) {
+        fd.append("scheduled_open_at", new Date(scheduleAt).toISOString());
+      }
       await api.post("/admin/tasks", fd, { headers: { "Content-Type": "multipart/form-data" } });
       toast.success(`Week ${week} task uploaded for ${domain}`);
       onUploaded();
@@ -569,6 +664,49 @@ function UploadModal({ domain, week, existing, onClose, onUploaded }) {
             {existing && !file && (
               <div className="text-xs text-yellow-300 mt-1">
                 Uploading a new PDF will replace the existing one for this week.
+              </div>
+            )}
+          </div>
+
+          <div className="border border-white/10 p-3 space-y-2">
+            <label className="text-xs font-mono-tag uppercase tracking-widest text-white/60 block">
+              Visibility
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { v: "now", label: "Open now", hint: "Interns notified immediately" },
+                { v: "schedule", label: "Schedule", hint: "Auto-opens at a date/time" },
+                { v: "draft", label: "Keep hidden", hint: "Open later from the card" },
+              ].map((m) => (
+                <button
+                  key={m.v}
+                  type="button"
+                  onClick={() => setOpenMode(m.v)}
+                  data-testid={`upload-mode-${m.v}`}
+                  className={`px-3 py-2 text-xs border text-left ${
+                    openMode === m.v
+                      ? "bg-[#002FA7] border-[#002FA7] text-white"
+                      : "bg-[#0A0A0A] border-white/10 text-white/70 hover:bg-white/5"
+                  }`}
+                >
+                  <div className="font-bold">{m.label}</div>
+                  <div className="text-[10px] opacity-70 mt-0.5">{m.hint}</div>
+                </button>
+              ))}
+            </div>
+            {openMode === "schedule" && (
+              <div className="mt-2">
+                <label className="text-[10px] font-mono-tag uppercase tracking-widest text-white/40 block mb-1">
+                  Open at *
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={scheduleAt}
+                  onChange={(e) => setScheduleAt(e.target.value)}
+                  data-testid="upload-schedule-at"
+                  className="bg-[#0A0A0A] border border-white/10 px-3 py-2 text-sm focus:outline-none focus:border-[#002FA7]"
+                />
               </div>
             )}
           </div>
