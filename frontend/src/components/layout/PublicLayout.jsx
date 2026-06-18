@@ -14,7 +14,6 @@ const NAV = [
   { to: "/projects", label: "Projects" },
   { to: "/about", label: "About" },
   { to: "/appointment", label: "Appointment" },
-  { to: "/quote", label: "Get a Quote" },
 ];
 
 const FOOTER_PORTALS = [
@@ -68,7 +67,7 @@ export default function PublicLayout() {
               </NavLink>
             ))}
             <Link
-              to="/contact"
+              to="/quote"
               data-testid="nav-cta-quote"
               className="ml-2 inline-flex items-center gap-1 bg-[#111827] text-white px-4 py-2 text-sm font-medium hover:bg-[#002FA7] transition-colors duration-200"
             >
