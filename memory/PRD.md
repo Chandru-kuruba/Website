@@ -16,6 +16,25 @@ Cloned from: https://github.com/Chandru-kuruba/Website/tree/4-push (branch: `4-p
 - Email: `admin@chandwebtech.com`
 - Password: `ChandAdmin@2026`
 
+### Iteration 5 — Editable email template registry + admin editor (2026-06-18)
+1. **Template registry** (`app/services/email_templates.py`) — all 21 events have default `subject` / `title` / `preheader` / `body_html` / `cta_label` / `cta_url` extracted into editable templates using `{{var}}` placeholders. 125 declared variables total.
+2. **Override store**: `email_templates` Mongo collection — per-event overrides keyed by `event_key`. Default falls through cleanly when no override exists.
+3. **Render helpers**:
+   - `render_event(event_key, ctx)` returns `(subject, full_branded_html)`.
+   - `preview(event_key, ctx_override, template_override)` for live-editing previews — accepts in-flight (unsaved) template edits.
+4. **Admin REST API** (`/api/admin/email-templates`):
+   - `GET /` — list all 21 with category, label, override status, variable catalogue
+   - `GET /{event_key}` — fetch one with sample_context for previewing
+   - `PUT /{event_key}` — save partial override (any subset of fields)
+   - `POST /{event_key}/reset` — drop override, fall back to default
+   - `POST /{event_key}/preview` — render with sample data + optional in-flight edits, returns rendered subject + full HTML
+   - `POST /{event_key}/test-send` — send the rendered email to a chosen address (bypasses the queue)
+5. **Admin UI** at `/manage-cwt-portal-2026/email-templates` — three-pane layout:
+   - LEFT: filterable list of all 21 templates (shows category chip + "Edited" badge if overridden)
+   - CENTER: subject/title/preheader/body_html/cta editor with Save / Reset / Save&Test buttons
+   - RIGHT: live preview iframe (rendered HTML), toggle to source view, plus a clickable "Available variables" panel (click any `{{var}}` to copy)
+6. Sidebar gets a 4th Email entry: "Email · Templates".
+
 ### Iteration 4 — Multi-identity senders + per-event routing (2026-06-18)
 1. **Event registry** (`app/services/email_events.py`) — central list of 21 event keys with label/category/description. Every `send_email_async` call now passes an `event_key`.
 2. **Identities service** (`app/services/email_identities.py`):

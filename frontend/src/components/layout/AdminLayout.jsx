@@ -57,6 +57,7 @@ const ITEMS = [
   { to: `${ADMIN_BASE}/integrations`, label: "Integrations", icon: Plug },
   { to: `${ADMIN_BASE}/email-identities`, label: "Email · Identities", icon: Mail },
   { to: `${ADMIN_BASE}/email-routing`, label: "Email · Event Routing", icon: Mail },
+  { to: `${ADMIN_BASE}/email-templates`, label: "Email · Templates", icon: Mail },
   { to: `${ADMIN_BASE}/email-provider`, label: "Email · Quick Switch", icon: Mail },
   { to: `${ADMIN_BASE}/legal`, label: "Legal Pages", icon: Scale },
   { to: `${ADMIN_BASE}/security`, label: "Security & 2FA", icon: ShieldCheck },
