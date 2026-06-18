@@ -21,6 +21,7 @@ import BlogPost from "@/pages/public/BlogPost";
 import About from "@/pages/public/About";
 import LegalPage from "@/pages/public/LegalPage";
 import Tasks from "@/pages/public/Tasks";
+import Reschedule from "@/pages/public/Reschedule";
 import NotFound from "@/pages/NotFound";
 
 import AdminLogin from "@/pages/admin/Login";
@@ -64,6 +65,7 @@ function App() {
             <Route path="/appointment" element={<Appointment />} />
             <Route path="/internships" element={<Internships />} />
             <Route path="/tasks" element={<Tasks />} />
+            <Route path="/reschedule/:token" element={<Reschedule />} />
             <Route path="/verify-certificate" element={<VerifyCertificate />} />
             <Route path="/blog" element={<Blog />} />
             <Route path="/blog/:slug" element={<BlogPost />} />

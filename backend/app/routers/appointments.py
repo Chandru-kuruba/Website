@@ -99,6 +99,9 @@ async def book_appointment(payload: AppointmentIn, request: Request):
     doc["slot_utc"] = slot_iso
     doc["status"] = "confirmed"
     doc["created_at"] = now_utc().isoformat()
+    doc["reschedule_token"] = new_id()
+    doc["reminder_24h_sent"] = False
+    doc["reminder_1h_sent"] = False
 
     try:
         client_tz = ZoneInfo(payload.timezone)
@@ -143,12 +146,23 @@ async def book_appointment(payload: AppointmentIn, request: Request):
         if meeting_link
         else '<p style="margin-top:8px;color:#6b7280;"><b>Meeting Link:</b> Our team will send the Google Meet link shortly before the call.</p>'
     )
+    reschedule_url = f"{(FRONTEND_URL or '').rstrip('/')}/reschedule/{doc['reschedule_token']}"
+    reschedule_block = (
+        f"<p style='margin-top:18px;'>Need a different time? You can reschedule in one click:</p>"
+        f"<table role='presentation' cellspacing='0' cellpadding='0' border='0' style='margin:12px 0;'>"
+        f"  <tr><td style='background:#FFD43B;border-radius:2px;'>"
+        f"    <a href='{reschedule_url}' style='display:inline-block;padding:12px 22px;color:#0A0A0A;text-decoration:none;font-family:Helvetica,Arial,sans-serif;font-weight:700;font-size:14px;'>Reschedule this meeting</a>"
+        f"  </td></tr>"
+        f"</table>"
+        f"<p style='color:#6b7280;font-size:12px;word-break:break-all;'>{reschedule_url}</p>"
+    )
     client_html = (
         f"<p>Hi {payload.name},</p>"
         f"<p>Your free consultation with <b>Chand Web Technology</b> is confirmed for:</p>"
         f"<div style='background:#f9fafb;border-left:3px solid #002FA7;padding:14px 18px;margin:14px 0;font-size:16px;'><b>{local_time}</b></div>"
         f"{meeting_block}"
-        f"<p>We'll send a reminder 24 hours and 1 hour before the meeting. If anything changes on your side, just reply to this email.</p>"
+        f"{reschedule_block}"
+        f"<p>We'll send a reminder 24 hours and 1 hour before the meeting.</p>"
         f"<p style='margin-top:24px;color:#6b7280;font-size:13px;'>— Chandru &amp; team<br/>Chand Web Technology</p>"
     )
     send_email_async(
@@ -194,6 +208,165 @@ async def book_appointment(payload: AppointmentIn, request: Request):
 async def list_appointments(_: dict = Depends(require_admin)):
     rows = await db.appointments.find({}, {"_id": 0}).sort("slot_utc", -1).to_list(2000)
     return rows
+
+
+# ---- Reschedule (token-based, public) ----
+
+@router.get("/appointments/reschedule/{token}")
+async def get_reschedule(token: str):
+    appt = await db.appointments.find_one(
+        {"reschedule_token": token},
+        {"_id": 0, "google_event_id": 0},
+    )
+    if not appt:
+        raise HTTPException(404, "Reschedule link is invalid or expired.")
+    if appt.get("status") == "cancelled":
+        raise HTTPException(410, "This appointment was cancelled.")
+    # Don't allow reschedule of meetings that already happened
+    try:
+        slot = datetime.fromisoformat(appt["slot_utc"])
+        if slot < now_utc() - timedelta(hours=1):
+            raise HTTPException(410, "This meeting has already passed.")
+    except HTTPException:
+        raise
+    except Exception:
+        pass
+    return {
+        "id": appt.get("id"),
+        "name": appt.get("name"),
+        "email": appt.get("email"),
+        "topic": appt.get("topic"),
+        "slot_utc": appt.get("slot_utc"),
+        "timezone": appt.get("timezone"),
+        "duration_min": appt.get("duration_min") or SLOT_MIN,
+        "status": appt.get("status"),
+    }
+
+
+@router.post("/appointments/reschedule/{token}")
+async def do_reschedule(token: str, payload: AppointmentIn, request: Request):
+    """Reschedule an existing appointment using its token. Slot must be free.
+    The token, email, name and basic data are preserved; we only move the time.
+    """
+    ip = client_ip(request)
+    if payload.website_url:
+        return {"ok": True, "appointment": {}, "display_time": ""}
+    if not rate_limit(f"resch:{ip}", 6, 60):
+        raise HTTPException(429, "Too many attempts. Please wait a minute.")
+
+    appt = await db.appointments.find_one({"reschedule_token": token})
+    if not appt:
+        raise HTTPException(404, "Reschedule link is invalid or expired.")
+    if appt.get("status") == "cancelled":
+        raise HTTPException(410, "This appointment was cancelled.")
+
+    new_slot_iso = payload.slot_utc.astimezone(timezone.utc).isoformat()
+    if new_slot_iso == appt.get("slot_utc"):
+        raise HTTPException(400, "That's the same time as your current booking. Pick a different slot.")
+    # Make sure new slot isn't taken
+    conflict = await db.appointments.find_one(
+        {
+            "slot_utc": new_slot_iso,
+            "status": {"$ne": "cancelled"},
+            "id": {"$ne": appt["id"]},
+        }
+    )
+    if conflict:
+        raise HTTPException(409, "That slot was just booked. Please pick another.")
+
+    try:
+        client_tz = ZoneInfo(payload.timezone)
+    except Exception:
+        client_tz = timezone.utc
+    local_time = payload.slot_utc.astimezone(client_tz).strftime("%A, %b %d, %Y · %I:%M %p %Z")
+
+    # Try to recreate Meet event with the new time (best-effort)
+    meeting_link = appt.get("meeting_link") or ""
+    event_id = appt.get("google_event_id")
+    creds = await get_google_credentials()
+    if creds:
+        try:
+            event = create_meet_event_sync(
+                creds,
+                summary=f"Consultation with {appt.get('name')} — {COMPANY_NAME} (rescheduled)",
+                description=(
+                    f"Rescheduled via chandwebtechnology.com\n\n"
+                    f"Client: {appt.get('name')}\nEmail: {appt.get('email')}\n"
+                    f"Topic: {appt.get('topic') or '-'}\n"
+                ),
+                start_utc=payload.slot_utc,
+                duration_min=payload.duration_min,
+                attendee_emails=[appt.get("email"), OFFICIAL_EMAIL],
+                client_tz=payload.timezone,
+            )
+            meeting_link = event.get("hangoutLink") or meeting_link
+            event_id = event.get("id") or event_id
+        except Exception as e:
+            logger.error(f"[GOOGLE] reschedule create_event failed: {e}")
+
+    if not meeting_link:
+        meeting_link = (MEETING_URL or "").strip()
+
+    # Update in place — same token, reset reminder flags so they fire for the new time
+    await db.appointments.update_one(
+        {"id": appt["id"]},
+        {"$set": {
+            "slot_utc": new_slot_iso,
+            "timezone": payload.timezone,
+            "duration_min": payload.duration_min,
+            "meeting_link": meeting_link,
+            "google_event_id": event_id,
+            "reminder_24h_sent": False,
+            "reminder_1h_sent": False,
+            "status": "confirmed",
+            "rescheduled_at": now_utc().isoformat(),
+        }},
+    )
+
+    # Confirmation emails
+    reschedule_url = f"{(FRONTEND_URL or '').rstrip('/')}/reschedule/{token}"
+    meeting_block = (
+        f'<p style="margin-top:8px;"><b>Google Meet Link:</b><br/><a href="{meeting_link}" style="color:#002FA7;word-break:break-all;">{meeting_link}</a></p>'
+        if meeting_link
+        else '<p style="margin-top:8px;color:#6b7280;"><b>Meeting Link:</b> Our team will send the Google Meet link shortly before the call.</p>'
+    )
+    client_html = (
+        f"<p>Hi {appt.get('name')},</p>"
+        f"<p>Your consultation has been <b>rescheduled</b>. The new time is:</p>"
+        f"<div style='background:#f9fafb;border-left:3px solid #002FA7;padding:14px 18px;margin:14px 0;font-size:16px;'><b>{local_time}</b></div>"
+        f"{meeting_block}"
+        f"<p style='margin-top:18px;'>Need to change it again? <a href='{reschedule_url}' style='color:#002FA7;'>Use the same link</a> to pick another slot.</p>"
+        f"<p style='margin-top:24px;color:#6b7280;font-size:13px;'>— Chandru &amp; team<br/>Chand Web Technology</p>"
+    )
+    send_email_async(
+        appt.get("email"),
+        f"Your consultation has been rescheduled — {local_time}",
+        render_email_template(
+            title="Rescheduled",
+            preheader=f"New time: {local_time}",
+            body_html=client_html,
+            cta_label="Add to calendar" if meeting_link else None,
+            cta_url=meeting_link if meeting_link else None,
+        ),
+    )
+    send_email_async(
+        OFFICIAL_EMAIL,
+        f"Rescheduled — {appt.get('name')} ({appt.get('country') or '-'})",
+        render_email_template(
+            title="Booking rescheduled",
+            preheader=f"{appt.get('name')} moved their call to {local_time}",
+            body_html=(
+                f"<p><b>{appt.get('name')}</b> rescheduled their consultation.</p>"
+                f"<p>New time: <b>{local_time}</b></p>"
+                f"<p>Email: <a href='mailto:{appt.get('email')}'>{appt.get('email')}</a></p>"
+            ),
+            cta_label="Open in admin",
+            cta_url=f"{FRONTEND_URL}/admin/appointments",
+        ),
+    )
+
+    refreshed = await db.appointments.find_one({"id": appt["id"]}, {"_id": 0})
+    return {"ok": True, "appointment": refreshed, "display_time": local_time}
 
 
 @router.delete("/admin/appointments/{aid}")

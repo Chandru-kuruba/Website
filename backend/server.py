@@ -31,7 +31,9 @@ from app.routers.health import router as health_router
 from app.routers.tasks import router as tasks_router
 
 from app.services.seed import seed_admin, seed_demo_content, seed_legal_pages
+from app.services.reminders import reminders_loop
 from app.db import db
+import asyncio
 
 app = FastAPI(title="Chand Web Tech API")
 
@@ -63,6 +65,8 @@ async def on_start():
     await seed_admin()
     await seed_demo_content()
     await seed_legal_pages()
+    # Kick off background reminder loop (24h / 1h appointment reminders)
+    asyncio.create_task(reminders_loop())
 
 
 @app.on_event("shutdown")
