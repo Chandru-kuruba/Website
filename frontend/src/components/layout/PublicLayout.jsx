@@ -14,6 +14,7 @@ const NAV = [
   { to: "/projects", label: "Projects" },
   { to: "/about", label: "About" },
   { to: "/appointment", label: "Appointment" },
+  { to: "/quote", label: "Get a Quote" },
 ];
 
 const FOOTER_PORTALS = [

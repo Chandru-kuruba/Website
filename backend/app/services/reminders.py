@@ -246,6 +246,118 @@ async def _send_daily_task_reminders() -> None:
         logger.info(f"[REMINDERS] daily task reminders sent {sent} email(s)")
 
 
+async def _send_post_meeting_followups() -> None:
+    """Sends a single follow-up email ~30 min after each appointment ends.
+
+    Email has 3 CTAs:
+      - 👍 / 👎 quick feedback (one-click on /feedback/<token>)
+      - "Lock in the project" — payment_link if admin set one, else cta_lock_in_url
+      - "Leave a Google review" — only if google_review_url is configured
+    """
+    settings_doc = await db.general_settings.find_one({"_id": "followup"}, {"_id": 0}) or {}
+    if settings_doc.get("enabled") is False:
+        return
+
+    google_review_url = (settings_doc.get("google_review_url") or "").strip()
+    cta_lock_in_default = (settings_doc.get("cta_lock_in_url") or "").strip()
+    default_deposit = int(settings_doc.get("default_deposit_percent", 25))
+    base = (FRONTEND_URL or "").rstrip("/")
+    now = datetime.now(timezone.utc)
+    sent = 0
+
+    cursor = db.appointments.find(
+        {
+            "status": "confirmed",
+            "followup_sent": {"$ne": True},
+        }
+    )
+    async for appt in cursor:
+        try:
+            slot = datetime.fromisoformat(appt["slot_utc"])
+        except Exception:
+            continue
+        end = slot + timedelta(minutes=int(appt.get("duration_min") or 30))
+        if now < end + timedelta(minutes=30):
+            continue  # too early
+        # Cap retro reach: don't email about meetings older than 7 days
+        if now > end + timedelta(days=7):
+            await db.appointments.update_one({"id": appt["id"]}, {"$set": {"followup_sent": True, "followup_skipped": True}})
+            continue
+
+        email = (appt.get("email") or "").strip()
+        if not email:
+            await db.appointments.update_one({"id": appt["id"]}, {"$set": {"followup_sent": True}})
+            continue
+
+        name = appt.get("name") or "there"
+        token = appt.get("reschedule_token") or ""
+        fb_up = f"{base}/feedback/{token}?vote=up" if token else None
+        fb_down = f"{base}/feedback/{token}?vote=down" if token else None
+
+        # Lock-in CTA: payment link first, else admin default URL, else /quote
+        lock_in_url = (appt.get("payment_link") or "").strip()
+        if not lock_in_url:
+            lock_in_url = cta_lock_in_default or f"{base}/quote"
+        quoted = appt.get("quoted_amount_inr")
+        dep_pct = int(appt.get("deposit_percent") or default_deposit or 25)
+        if quoted:
+            deposit_amt = int(round(quoted * dep_pct / 100))
+            lock_in_label = f"Pay {dep_pct}% deposit (₹{deposit_amt:,}) to lock the project"
+        else:
+            lock_in_label = "Lock in the project"
+
+        # Build email
+        thumbs_block = (
+            f"<table role='presentation' cellspacing='0' cellpadding='0' border='0' style='margin:14px 0;'>"
+            f"  <tr>"
+            f"    <td style='padding-right:10px;'><a href='{fb_up}' style='display:inline-block;background:#34D399;color:#0A0A0A;padding:14px 22px;text-decoration:none;font-weight:700;font-family:Helvetica,Arial,sans-serif;'>👍 Great call</a></td>"
+            f"    <td><a href='{fb_down}' style='display:inline-block;background:#FEE2E2;color:#7F1D1D;padding:14px 22px;text-decoration:none;font-weight:700;font-family:Helvetica,Arial,sans-serif;'>👎 Not great</a></td>"
+            f"  </tr>"
+            f"</table>"
+            if token else ""
+        )
+        review_block = (
+            f"<p style='margin-top:18px;'>Loved the call? "
+            f"<a href='{google_review_url}' style='color:#002FA7;font-weight:700;'>Leave a quick Google review →</a> "
+            f"(takes 30 seconds, means the world to a small team like ours).</p>"
+            if google_review_url else ""
+        )
+        body_html = (
+            f"<p>Hi {name},</p>"
+            f"<p>Thanks for taking the time today. A few quick things —</p>"
+            f"<p style='margin-top:14px;'><b>1. How was the call with Chandru?</b></p>"
+            f"{thumbs_block}"
+            f"<p style='margin-top:18px;'><b>2. Ready to start?</b></p>"
+            f"<table role='presentation' cellspacing='0' cellpadding='0' border='0' style='margin:8px 0;'>"
+            f"  <tr><td style='background:#FFD43B;'>"
+            f"    <a href='{lock_in_url}' style='display:inline-block;padding:14px 24px;color:#0A0A0A;text-decoration:none;font-family:Helvetica,Arial,sans-serif;font-weight:700;'>{lock_in_label}</a>"
+            f"  </td></tr>"
+            f"</table>"
+            f"<p style='color:#6b7280;font-size:12px;'>You'll get a payment confirmation by email + WhatsApp instantly. Money-back guarantee if we can't deliver what we promised.</p>"
+            f"{review_block}"
+            f"<p style='margin-top:24px;color:#6b7280;font-size:13px;'>— Chandru &amp; team<br/>Chand Web Technology</p>"
+        )
+        subject = f"Thanks for your time today, {name.split()[0] if name else ''} — quick follow-up"
+        send_email_async(
+            email,
+            subject,
+            render_email_template(
+                title="Thanks for your time today",
+                preheader="One-click feedback + next steps inside",
+                body_html=body_html,
+                cta_label=None, cta_url=None,
+            ),
+        )
+        await db.appointments.update_one(
+            {"id": appt["id"]},
+            {"$set": {"followup_sent": True, "followup_sent_at": now.isoformat()}},
+        )
+        sent += 1
+
+    if sent:
+        logger.info(f"[REMINDERS] post-meeting follow-ups sent {sent} email(s)")
+
+
 async def reminders_loop() -> None:
     """Forever loop. Kicks off on app startup."""
     logger.info("[REMINDERS] background loop started")
@@ -254,6 +366,7 @@ async def reminders_loop() -> None:
             await _send_due_reminders(24, "reminder_24h_sent", "in 24 hours")
             await _send_due_reminders(1, "reminder_1h_sent", "in 1 hour")
             await _send_daily_task_reminders()
+            await _send_post_meeting_followups()
         except Exception as e:
             logger.error(f"[REMINDERS] error in loop: {e}")
         await asyncio.sleep(SCAN_INTERVAL_SEC)

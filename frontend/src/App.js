@@ -23,6 +23,8 @@ import LegalPage from "@/pages/public/LegalPage";
 import Tasks from "@/pages/public/Tasks";
 import Reschedule from "@/pages/public/Reschedule";
 import Unsubscribe from "@/pages/public/Unsubscribe";
+import Quote from "@/pages/public/Quote";
+import Feedback from "@/pages/public/Feedback";
 import NotFound from "@/pages/NotFound";
 
 import AdminLogin from "@/pages/admin/Login";
@@ -35,6 +37,7 @@ import AdminTasks from "@/pages/admin/AdminTasks";
 import AdminInternWorks from "@/pages/admin/AdminInternWorks";
 import AdminNewsletter from "@/pages/admin/AdminNewsletter";
 import AdminPaymentsWebhook from "@/pages/admin/AdminPaymentsWebhook";
+import AdminQuotes from "@/pages/admin/AdminQuotes";
 import AdminCertificates from "@/pages/admin/AdminCertificates";
 import AdminCertificateTemplate from "@/pages/admin/AdminCertificateTemplate";
 import AdminOfferLetters from "@/pages/admin/AdminOfferLetters";
@@ -70,6 +73,8 @@ function App() {
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/reschedule/:token" element={<Reschedule />} />
             <Route path="/unsubscribe" element={<Unsubscribe />} />
+            <Route path="/quote" element={<Quote />} />
+            <Route path="/feedback/:token" element={<Feedback />} />
             <Route path="/verify-certificate" element={<VerifyCertificate />} />
             <Route path="/blog" element={<Blog />} />
             <Route path="/blog/:slug" element={<BlogPost />} />
@@ -99,6 +104,7 @@ function App() {
             <Route path="intern-works" element={<AdminInternWorks />} />
             <Route path="newsletter" element={<AdminNewsletter />} />
             <Route path="payments-webhook" element={<AdminPaymentsWebhook />} />
+            <Route path="quotes" element={<AdminQuotes />} />
             <Route path="whatsapp-groups" element={<AdminWhatsAppGroups />} />
             <Route path="certificates" element={<AdminCertificates />} />
             <Route path="certificate-template" element={<AdminCertificateTemplate />} />
