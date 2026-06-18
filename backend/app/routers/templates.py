@@ -153,7 +153,7 @@ async def create_offer_letter(payload: OfferLetterIn, _: dict = Depends(require_
                 body_html=ol_html,
             ),
             attachments=attachments,
-            category="intern",
+            event_key="offer_letter_issued",
         )
 
     doc.pop("_id", None)

@@ -203,16 +203,13 @@ def send_email_async(
     attachments: Optional[List[Dict]] = None,
     category: str = "client",
     delay_seconds: Optional[int] = None,
+    event_key: Optional[str] = None,
 ) -> None:
     """Enqueue an email onto the rate-limited persistent queue.
 
-    Categories:
-        client     -> sent immediately (highest priority).
-        intern     -> 30-second default delay, slow lane.
-        newsletter -> slow lane, no extra delay.
-
-    Rate limits: 6s cooldown between sends, 45-send burst then 60s break,
-    daily caps of 30 client / 470 intern+newsletter (IST day).
+    Prefer passing ``event_key`` (from ``email_events.EMAIL_EVENTS``) — that
+    decides BOTH the category/delay (looked up from the registry) AND which
+    sender identity is used. ``category`` is kept only for legacy call sites.
     """
     # Import locally to avoid an import cycle (email_queue imports send_email).
     from app.services.email_queue import enqueue_email
@@ -224,4 +221,5 @@ def send_email_async(
         attachments=attachments,
         category=category,
         delay_seconds=delay_seconds,
+        event_key=event_key,
     )

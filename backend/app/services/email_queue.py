@@ -131,9 +131,18 @@ def enqueue_email(
     attachments: Optional[List[Dict]] = None,
     category: str = "client",
     delay_seconds: Optional[int] = None,
+    event_key: Optional[str] = None,
 ) -> str:
     """Persist an email job onto the queue. Returns the job id."""
-    cat = (category or "client").lower()
+    # Resolve category from event_key if provided (event_key wins)
+    if event_key:
+        try:
+            from app.services.email_events import category_for
+            cat = category_for(event_key)
+        except Exception:
+            cat = (category or "client").lower()
+    else:
+        cat = (category or "client").lower()
     if cat not in CATEGORY_BUCKETS:
         cat = "client"
     if delay_seconds is None:
@@ -146,6 +155,7 @@ def enqueue_email(
         "html_body": html_body,
         "text_body": text_body,
         "attachments": attachments or [],
+        "event_key": event_key,
         "category": cat,
         "bucket": CATEGORY_BUCKETS[cat],
         "priority": CATEGORY_PRIORITY.get(cat, 1),
@@ -158,8 +168,8 @@ def enqueue_email(
     }
     _queue_col.insert_one(job)
     logger.info(
-        f"[EMAIL QUEUE] enqueued id={job['id']} to={to_email} cat={cat} "
-        f"delay={delay_seconds}s subject={subject!r}"
+        f"[EMAIL QUEUE] enqueued id={job['id']} to={to_email} event={event_key or '-'} "
+        f"cat={cat} delay={delay_seconds}s subject={subject!r}"
     )
     return job["id"]
 
@@ -261,6 +271,19 @@ class _Worker:
             {"$set": {"status": "queued"}},
         )
 
+        # Identity layer (per-event routing, per-identity throttle, failover)
+        from app.services.email_identities import (
+            QuotaExceeded,
+            ensure_default_identity,
+            get_identity_for_event,
+            get_default_identity,
+            check_quota_or_raise,
+            respect_throttle,
+            send_via_identity,
+            record_send_success,
+        )
+        ensure_default_identity()  # idempotent seed
+
         while not self._stop.is_set():
             try:
                 job = self._pick_next()
@@ -268,21 +291,45 @@ class _Worker:
                     time.sleep(1.0)
                     continue
 
-                # Daily cap check
+                # Global daily safety cap (per category) — keeps existing
+                # 30/470 ceiling. Per-identity quota is applied below.
                 counts = _get_today_counts()
                 bucket = job["bucket"]
                 if counts[bucket] >= _cap_for_bucket(bucket):
                     self._defer_until_tomorrow(job)
                     continue
 
-                # Rate limits
-                self._respect_burst()
-                self._respect_cooldown()
+                # Resolve identity from event_key (falls back to category default)
+                event_key = job.get("event_key")
+                identity = (
+                    get_identity_for_event(event_key) if event_key else get_default_identity()
+                ) or get_default_identity() or {}
+
+                # Per-identity quota check
+                try:
+                    check_quota_or_raise(identity)
+                except QuotaExceeded:
+                    # Try the default identity if different
+                    default = get_default_identity() or {}
+                    if default and default.get("id") != identity.get("id"):
+                        try:
+                            check_quota_or_raise(default)
+                            identity = default
+                        except QuotaExceeded:
+                            self._defer_until_tomorrow(job)
+                            continue
+                    else:
+                        self._defer_until_tomorrow(job)
+                        continue
+
+                # Per-identity throttle
+                respect_throttle(identity)
 
                 ok = False
                 err: Optional[str] = None
                 try:
-                    ok = send_email(
+                    ok = send_via_identity(
+                        identity=identity,
                         to_email=job["to"],
                         subject=job["subject"],
                         html_body=job["html_body"],
@@ -293,20 +340,49 @@ class _Worker:
                     err = str(e)
                     ok = False
 
-                self._last_send_at = time.time()
+                # Failover to default identity on failure
+                identity_used = identity
+                if not ok:
+                    default = get_default_identity() or {}
+                    if default and default.get("id") != identity.get("id"):
+                        try:
+                            check_quota_or_raise(default)
+                            respect_throttle(default)
+                            ok = send_via_identity(
+                                identity=default,
+                                to_email=job["to"],
+                                subject=job["subject"],
+                                html_body=job["html_body"],
+                                text_body=job.get("text_body"),
+                                attachments=job.get("attachments") or None,
+                            )
+                            if ok:
+                                identity_used = default
+                                err = None
+                        except QuotaExceeded:
+                            pass
 
                 if ok:
-                    self._burst_count += 1
+                    record_send_success(identity_used)
                     _bump_quota(bucket)
-                    self._mark_sent(job["id"])
+                    _queue_col.update_one(
+                        {"id": job["id"]},
+                        {"$set": {
+                            "status": "sent",
+                            "sent_at": now_utc(),
+                            "identity_id": identity_used.get("id"),
+                            "identity_name": identity_used.get("name"),
+                            "error": None,
+                        }},
+                    )
                 else:
                     attempts = int(job.get("attempts", 0)) + 1
                     if attempts >= 3:
-                        self._mark_failed(job["id"], err or "send_email returned False")
+                        self._mark_failed(job["id"], err or "send returned False")
                     else:
                         retry_at = now_utc() + timedelta(minutes=2 * attempts)
                         self._release_for_retry(
-                            job["id"], retry_at, err or "send_email returned False"
+                            job["id"], retry_at, err or "send returned False"
                         )
             except Exception as e:  # pragma: no cover
                 logger.error(f"[EMAIL QUEUE] worker loop error: {e}")
@@ -362,6 +438,7 @@ def recent_jobs(limit: int = 100, status: Optional[str] = None) -> List[Dict]:
                 "id": 1,
                 "to": 1,
                 "subject": 1,
+                "event_key": 1,
                 "category": 1,
                 "bucket": 1,
                 "status": 1,
@@ -369,6 +446,8 @@ def recent_jobs(limit: int = 100, status: Optional[str] = None) -> List[Dict]:
                 "scheduled_at": 1,
                 "created_at": 1,
                 "sent_at": 1,
+                "identity_id": 1,
+                "identity_name": 1,
                 "error": 1,
                 "last_error": 1,
             },

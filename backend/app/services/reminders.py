@@ -126,7 +126,7 @@ async def _send_one(appt: dict, flag: str, when_label: str) -> int:
         await db.appointments.update_one({"id": appt["id"]}, {"$set": {flag: True}})
         return 0
     subject, html = _build_reminder_email(appt, when_label)
-    send_email_async(email, subject, html)
+    send_email_async(email, subject, html, event_key="appointment_reminder")
     await db.appointments.update_one(
         {"id": appt["id"]},
         {"$set": {flag: True, f"{flag}_at": datetime.now(timezone.utc).isoformat()}},
@@ -241,7 +241,7 @@ async def _send_daily_task_reminders() -> None:
                 cta_label="Open Task Portal",
                 cta_url=tasks_url,
             ),
-            category="intern",
+            event_key="task_reminder_pending",
         )
         await db.task_reminder_log.update_one(
             {"offer_letter_id": offer_id, "week_number": week},
@@ -355,6 +355,7 @@ async def _send_post_meeting_followups() -> None:
                 body_html=body_html,
                 cta_label=None, cta_url=None,
             ),
+            event_key="appointment_followup",
         )
         await db.appointments.update_one(
             {"id": appt["id"]},

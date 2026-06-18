@@ -326,6 +326,7 @@ async def public_quote_submit(payload: QuoteSubmitIn, request: Request):
             cta_label="Book a free consultation",
             cta_url=f"{(FRONTEND_URL or '').rstrip('/')}/appointment",
         ),
+        event_key="quote_ack",
     )
     send_email_async(
         OFFICIAL_EMAIL,
@@ -344,6 +345,7 @@ async def public_quote_submit(payload: QuoteSubmitIn, request: Request):
             cta_label="Open admin",
             cta_url=f"{(FRONTEND_URL or '').rstrip('/')}/admin/quotes",
         ),
+        event_key="quote_admin_notify",
     )
     logger.info(f"[QUOTE] new request {doc['id']} · {fmt_amt} ({currency}, {geo.get('country') or '?'})")
     return {"ok": True, "quote_id": doc["id"], "estimate": est}

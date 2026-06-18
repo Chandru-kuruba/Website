@@ -50,6 +50,8 @@ import AdminAnalytics from "@/pages/admin/AdminAnalytics";
 import AdminVisitors from "@/pages/admin/AdminVisitors";
 import AdminIntegrations from "@/pages/admin/AdminIntegrations";
 import AdminEmailProvider from "@/pages/admin/AdminEmailProvider";
+import AdminEmailIdentities from "@/pages/admin/AdminEmailIdentities";
+import AdminEmailRouting from "@/pages/admin/AdminEmailRouting";
 import AdminWhatsAppGroups from "@/pages/admin/AdminWhatsAppGroups";
 import AdminSecurity from "@/pages/admin/AdminSecurity";
 import AdminLegal from "@/pages/admin/AdminLegal";
@@ -120,6 +122,8 @@ function App() {
             <Route path="visitors" element={<AdminVisitors />} />
             <Route path="integrations" element={<AdminIntegrations />} />
             <Route path="email-provider" element={<AdminEmailProvider />} />
+            <Route path="email-identities" element={<AdminEmailIdentities />} />
+            <Route path="email-routing" element={<AdminEmailRouting />} />
             <Route path="security" element={<AdminSecurity />} />
             <Route path="legal" element={<AdminLegal />} />
           </Route>

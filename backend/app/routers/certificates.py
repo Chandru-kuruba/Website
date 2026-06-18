@@ -190,7 +190,7 @@ async def create_certificate(payload: CertificateIn, _: dict = Depends(require_a
                 cta_label="View your certificate",
                 cta_url=view_url,
             ),
-            category="intern",
+            event_key="certificate_ready",
         )
     doc.pop("_id", None)
     return doc
@@ -248,7 +248,7 @@ async def admin_mark_paid(cid: str, _: dict = Depends(require_admin)):
                 cta_url=f"{FRONTEND_URL}/verify-certificate?id={cert.get('certificate_id')}",
             ),
             attachments=attachments,
-            category="intern",
+            event_key="certificate_paid_admin",
         )
     return {"ok": True}
 

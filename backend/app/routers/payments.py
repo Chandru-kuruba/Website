@@ -173,7 +173,7 @@ async def verify_payment(payload: PaymentVerifyIn):
                 cta_url=f"{FRONTEND_URL}/verify-certificate?id={cert.get('certificate_id')}",
             ),
             attachments=attachments,
-            category="intern",
+            event_key="certificate_paid_razorpay",
         )
     return {"ok": True, "certificate_id": cert.get("certificate_id")}
 

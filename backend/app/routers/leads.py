@@ -51,6 +51,7 @@ async def create_lead(payload: LeadIn, request: Request):
             cta_label="Open Admin Panel",
             cta_url=f"{FRONTEND_URL}/admin/leads",
         ),
+        event_key="lead_admin_notify",
     )
     client_body = (
         f"<p>Hi {payload.name},</p>"
@@ -68,6 +69,7 @@ async def create_lead(payload: LeadIn, request: Request):
             cta_label="Visit our website",
             cta_url=PUBLIC_SITE_URL,
         ),
+        event_key="lead_ack",
     )
     doc.pop("_id", None)
     return {"ok": True, "lead": doc}

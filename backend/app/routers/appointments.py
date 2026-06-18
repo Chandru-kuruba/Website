@@ -175,6 +175,7 @@ async def book_appointment(payload: AppointmentIn, request: Request):
             cta_label="Add to calendar" if meeting_link else None,
             cta_url=meeting_link if meeting_link else None,
         ),
+        event_key="appointment_confirmation",
     )
     admin_html = (
         f"<p>A new consultation has just been booked.</p>"
@@ -199,6 +200,7 @@ async def book_appointment(payload: AppointmentIn, request: Request):
             cta_label="Open in admin",
             cta_url=f"{FRONTEND_URL}/admin/appointments",
         ),
+        event_key="appointment_admin_notify",
     )
     doc.pop("_id", None)
     return {"ok": True, "appointment": doc, "display_time": local_time}
@@ -348,6 +350,7 @@ async def do_reschedule(token: str, payload: AppointmentIn, request: Request):
             cta_label="Add to calendar" if meeting_link else None,
             cta_url=meeting_link if meeting_link else None,
         ),
+        event_key="appointment_reschedule",
     )
     send_email_async(
         OFFICIAL_EMAIL,
@@ -363,6 +366,7 @@ async def do_reschedule(token: str, payload: AppointmentIn, request: Request):
             cta_label="Open in admin",
             cta_url=f"{FRONTEND_URL}/admin/appointments",
         ),
+        event_key="appointment_reschedule_admin",
     )
 
     refreshed = await db.appointments.find_one({"id": appt["id"]}, {"_id": 0})

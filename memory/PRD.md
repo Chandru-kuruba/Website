@@ -16,6 +16,27 @@ Cloned from: https://github.com/Chandru-kuruba/Website/tree/4-push (branch: `4-p
 - Email: `admin@chandwebtech.com`
 - Password: `ChandAdmin@2026`
 
+### Iteration 4 — Multi-identity senders + per-event routing (2026-06-18)
+1. **Event registry** (`app/services/email_events.py`) — central list of 21 event keys with label/category/description. Every `send_email_async` call now passes an `event_key`.
+2. **Identities service** (`app/services/email_identities.py`):
+   - Collection `email_identities` — one doc per sender mailbox (SMTP **or** Resend), with own `daily_quota`, `cooldown_seconds`, `burst_size`, `burst_break_seconds`, masked-on-read credentials.
+   - Collection `email_event_routes` — maps each event_key → identity_id.
+   - Per-identity in-process throttle state (cooldown / burst), per-identity quota in Mongo, automatic failover to default identity on failure or quota-exhaustion.
+   - Auto-seeds a `godaddy-smtp` identity from .env on first request.
+3. **Queue worker refactored** (`app/services/email_queue.py`) — picks identity from event_key, applies that identity's throttle/quota, stamps `identity_id` + `identity_name` on the sent job, falls back to default identity if primary fails.
+4. **Admin REST API** (`app/routers/email_identities_admin.py`):
+   - `GET/POST /api/admin/email-identities`
+   - `PUT/DELETE /api/admin/email-identities/{id}`
+   - `POST /api/admin/email-identities/{id}/make-default`
+   - `POST /api/admin/email-identities/{id}/test` — bypasses queue, sends now
+   - `GET /api/admin/email-events`
+   - `PUT /api/admin/email-events/{event_key}` (use `"__default__"` to clear override)
+5. **Admin UI**:
+   - `/manage-cwt-portal-2026/email-identities` — card grid of identities (add / edit / delete / make-default / test send), full SMTP & Resend cred form in a modal.
+   - `/manage-cwt-portal-2026/email-routing` — table of 21 events grouped by category (client / intern / newsletter), per-row identity dropdown.
+   - Existing `/email-provider` "quick switch" page retained as a shortcut.
+6. **Migration**: dropped the legacy `date_ist_1` unique index on `email_quota` to allow the new compound `(date_ist, identity_id)` schema. Idempotent on every startup.
+
 ### Iteration 3 — Pluggable email provider (SMTP ⇄ Resend) admin panel (2026-06-18)
 1. **DB-backed provider config** (`/app/backend/app/services/email_provider.py`):
    - Singleton in Mongo collection `email_provider_config` — `{provider, resend_api_key, resend_from, resend_reply_to}`.

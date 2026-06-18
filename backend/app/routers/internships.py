@@ -94,6 +94,7 @@ async def apply_internship(payload: InternshipApplicationIn, request: Request):
             cta_label="Verify your application later",
             cta_url=f"{FRONTEND_URL}/verify-certificate?id={app_id}",
         ),
+        event_key="application_ack",
     )
     intern_admin_html = (
         f"<p>A new internship application has been submitted.</p>"
@@ -120,6 +121,7 @@ async def apply_internship(payload: InternshipApplicationIn, request: Request):
             cta_label="Open admin panel",
             cta_url=f"{FRONTEND_URL}/admin/internships",
         ),
+        event_key="application_admin_notify",
     )
     doc.pop("_id", None)
     return {"ok": True, "application_id": app_id, "application": doc}

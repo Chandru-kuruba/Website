@@ -35,6 +35,7 @@ from app.routers.quotes import router as quotes_router
 from app.routers.referrals import router as referrals_router
 from app.routers.email_queue_admin import router as email_queue_admin_router
 from app.routers.email_provider_admin import router as email_provider_admin_router
+from app.routers.email_identities_admin import router as email_identities_admin_router
 
 from app.services.seed import seed_admin, seed_demo_content, seed_legal_pages
 from app.services.reminders import reminders_loop
@@ -57,6 +58,7 @@ for r in (
     referrals_router,
     email_queue_admin_router,
     email_provider_admin_router,
+    email_identities_admin_router,
 ):
     app.include_router(r)
 

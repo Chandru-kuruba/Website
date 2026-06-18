@@ -309,7 +309,7 @@ async def admin_mark_payout_paid(
                     cta_label="See your referrals",
                     cta_url=f"{(_FRONT or '').rstrip('/')}/tasks",
                 ),
-                category="intern",
+                event_key="referral_payout_sent",
             )
         except Exception as e:
             logger.error(f"[PAYOUT] notify referrer email failed: {e}")
