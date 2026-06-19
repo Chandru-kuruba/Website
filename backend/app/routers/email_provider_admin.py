@@ -1,9 +1,10 @@
 """Admin endpoints for managing the email provider (SMTP vs Resend)."""
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 
+from app.services.audit import audit_log
 from app.services.email import render_email_template, send_email
 from app.services.email_provider import (
     get_active_provider,
@@ -37,6 +38,7 @@ async def admin_get_provider(_: dict = Depends(require_admin)):
 @router.put("/admin/email-provider")
 async def admin_update_provider(
     payload: EmailProviderConfigIn,
+    request: Request,
     admin: dict = Depends(require_admin),
 ):
     upsert_config(
@@ -46,6 +48,12 @@ async def admin_update_provider(
         resend_reply_to=payload.resend_reply_to,
         updated_by=admin.get("email") or "admin",
     )
+    await audit_log(admin, "email_provider_update", target_type="email_provider",
+                    target_id=payload.provider,
+                    after={"provider": payload.provider,
+                           "resend_from": payload.resend_from,
+                           "resend_reply_to": payload.resend_reply_to},
+                    request=request)
     return {"ok": True, "config": get_config_for_admin()}
 
 

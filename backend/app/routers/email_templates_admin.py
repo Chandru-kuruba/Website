@@ -1,9 +1,10 @@
 """Admin endpoints for browsing & editing email templates."""
 from typing import Optional, Dict
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr
 
+from app.services.audit import audit_log
 from app.services.email_templates import (
     list_all, get_one, upsert_override, reset_override, preview, render_event,
 )
@@ -53,19 +54,24 @@ async def get_template(event_key: str, _: dict = Depends(require_admin)):
 
 @router.put("/admin/email-templates/{event_key}")
 async def save_template(
-    event_key: str, payload: TemplateUpdateIn, admin: dict = Depends(require_admin)
+    event_key: str, payload: TemplateUpdateIn, request: Request, admin: dict = Depends(require_admin)
 ):
     try:
         upsert_override(event_key, payload.model_dump(exclude_none=True),
                         updated_by=admin.get("email") or "admin")
     except ValueError as e:
         raise HTTPException(404, str(e))
+    await audit_log(admin, "email_template_save", target_type="email_template",
+                    target_id=event_key,
+                    after=payload.model_dump(exclude_none=True), request=request)
     return get_one(event_key)
 
 
 @router.post("/admin/email-templates/{event_key}/reset")
-async def reset_template(event_key: str, _: dict = Depends(require_admin)):
+async def reset_template(event_key: str, request: Request, admin: dict = Depends(require_admin)):
     reset_override(event_key)
+    await audit_log(admin, "email_template_reset", target_type="email_template",
+                    target_id=event_key, request=request)
     return get_one(event_key)
 
 

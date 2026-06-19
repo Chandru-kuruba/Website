@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from app.config import FRONTEND_URL, OFFICIAL_EMAIL, PUBLIC_SITE_URL
 from app.db import db, logger
 from app.schemas import LeadIn, LeadStatusUpdate
+from app.services.audit import audit_log
 from app.services.email import render_email_template, send_email_async
 from app.services.helpers import client_ip, new_id, now_utc, rate_limit
 from app.services.security import require_admin
@@ -88,14 +89,21 @@ async def list_leads(
 
 
 @router.patch("/admin/leads/{lead_id}")
-async def update_lead(lead_id: str, payload: LeadStatusUpdate, _: dict = Depends(require_admin)):
+async def update_lead(lead_id: str, payload: LeadStatusUpdate, request: Request, admin: dict = Depends(require_admin)):
+    before = await db.leads.find_one({"id": lead_id}, {"_id": 0, "status": 1, "email": 1, "name": 1})
     res = await db.leads.update_one({"id": lead_id}, {"$set": {"status": payload.status}})
     if res.matched_count == 0:
         raise HTTPException(404, "Lead not found")
+    await audit_log(admin, "lead_status_update", target_type="lead", target_id=lead_id,
+                    before={"status": (before or {}).get("status")},
+                    after={"status": payload.status}, request=request)
     return {"ok": True}
 
 
 @router.delete("/admin/leads/{lead_id}")
-async def delete_lead(lead_id: str, _: dict = Depends(require_admin)):
+async def delete_lead(lead_id: str, request: Request, admin: dict = Depends(require_admin)):
+    before = await db.leads.find_one({"id": lead_id}, {"_id": 0})
     await db.leads.delete_one({"id": lead_id})
+    await audit_log(admin, "lead_delete", target_type="lead", target_id=lead_id,
+                    before=before, request=request)
     return {"ok": True}

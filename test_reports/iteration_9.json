@@ -1,0 +1,39 @@
+{
+  "summary": "Iteration 9: Comprehensive validation of the audit-log + Google-Drive-backup features. Backend: 20/20 pytest cases passed in /app/backend/tests/test_iteration9_audit.py covering (1) /api/admin/audit-log/_actions returns ALL 27 expected action keys, (2) admin_login_failed audit row written on bad POST /api/auth/login (target_id=bad email, attempt_count>=1), (3) admin_login row written on successful login (actor & target = admin email), (4) admin_logout row written on POST /api/auth/logout and the endpoint returns 200 even with NO cookies (best-effort never 500s), (5) lead_status_update audit row with before.status='new'/after.status='contacted', (6) lead_delete audit row with full before doc, (7) certificate_create audit row with after.student_name + after.domain (called with student_email=None to skip live SMTP), (8) certificate_revoke audit row with cert as before, (9) email_template_save + email_template_reset rows on lead_ack template, (10) email_provider_update row, (11) identity_make_default + email_route_set rows on the seeded default identity, (12) /api/admin/audit-log ?action=, ?actor=, ?q= filters all behave correctly + actions_catalog returned in payload, (13) /api/admin/backup/status returns connected/config/redirect_uri with the callback URL, (14) PUT /api/admin/backup/config persists retention_days=14,schedule_hour=4,enabled=false and reflects in subsequent GET, (15) /api/oauth/drive/start returns an accounts.google.com URL containing redirect_uri, (16) POST /api/admin/backup/run-now correctly returns HTTP 400 with 'Drive not connected' message when not authenticated. Frontend: Playwright verified admin login flow, navigated to /manage-cwt-portal-2026/audit-log (all 5 expected testids present: admin-audit-log, audit-search, audit-action-filter, audit-actor-filter, audit-refresh, audit-rows; 36 rows rendered from this run; ?q=lead filter narrowed to 10 rows after Refresh click) and /manage-cwt-portal-2026/backup (all 7 testids present: bk-folder, bk-retention, bk-hour, bk-enabled, bk-save-cfg, bk-run-now, bk-connect; bk-run-now correctly disabled; 'Not connected' yellow banner visible; redirect_uri /api/oauth/drive/callback rendered in the help text; 'Stored backups · 0' empty table shown).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "AdminAuditLog page", "issues": ["React dev-mode hydration warning: '<span> cannot be a child of <option>'. Cause is Emergent's dynamic source-tracking markup (data-ve-dynamic spans) being injected inside <option> labels in AdminAuditLog.jsx line 51. Cosmetic only — does not affect behaviour, filtering, or rendered text. If the warning is undesirable, render the label as plain text via {String(label)} or wrap the label in an explicit string, OR strip the source-instrumentation in dev for <option> children."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration9_audit.py",
+    "/app/test_reports/pytest/iteration9_results.xml"
+  ],
+  "action_items": [
+    "(Optional, cosmetic) Suppress the <span>-inside-<option> hydration warning on the AdminAuditLog action-filter dropdown — pure dev-tooling noise from Emergent source-tracking, no functional impact."
+  ],
+  "critical_code_review_comments": [
+    "audit.py: _summarise correctly omits resume_b64/password/smtp_password/api_key/access_token/refresh_token/html_body/body_html and truncates strings >400 chars — audit rows stay small and free of secrets. ✅",
+    "audit.py audit_log: wrapped in try/except and only logs the error — audit failures never bubble into the calling write endpoint. ✅",
+    "audit_admin.py uses projection {'_id': 0} so Mongo ObjectId never leaks into JSON. ✅",
+    "auth.py logout: get_current_user() called inside try/except — endpoint returns 200 even when the cookie is missing/expired, matching the spec. ✅",
+    "drive_admin.py run_now: gates on is_connected() BEFORE running, returns 400 with 'Drive not connected' message. ✅",
+    "drive_admin.py download_file: missing audit_log call for backup_download? Not in the spec's 27 actions, so this is intentional — downloads are not in the catalog.",
+    "leads.py update_lead: 'before' projection includes status/email/name, which is sufficient for the audit row (full doc would be heavy). delete_lead snapshots the full doc into 'before' — good for compliance recovery.",
+    "certificates.py create_certificate: audit_log is called AFTER successful insert + AFTER the SMTP enqueue. If insert succeeds but the SMTP enqueue throws synchronously, the cert exists but no audit row would be written. Minor — send_email_async is fire-and-forget so unlikely, but worth knowing.",
+    "Action catalog has exactly 27 entries — matches both the spec and the in-memory ACTIONS dict in audit.py.",
+    "Filter endpoint /api/admin/audit-log uses $regex with $options:'i' on actor — fine for small tables; if audit_log grows large, consider a text index on actor_email + action."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration9_audit.py (new — 20 pytest cases)"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "admin@chandwebtech.com / ChandAdmin@2026 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "Per-run TEST_AUDIT_<uuid> tag used to namespace all seeded docs. Seeded: 1 lead inserted directly via pymongo to avoid live SMTP, 1 certificate created via /api/admin/certificates with student_email=None (no SMTP). Both deleted by the same tests that exercise the delete endpoints; the session-scope autouse _cleanup fixture sweeps any stray TEST_AUDIT_ leads/certs at end. Audit_log collection rows from this run are intentionally LEFT in place — they are the actual artefacts the feature is designed to produce.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Audit + Drive-backup features fully wired end-to-end. The 27-action catalog is authoritative — if a future iteration adds more admin write endpoints (e.g. project CRUD, blog CRUD), add new keys to ACTIONS in /app/backend/app/services/audit.py AND add an audit_log() call in the corresponding router, then bump the count assertion in test_iteration9_audit.py::TestAuditCatalog. Drive OAuth cannot be completed in tests; only the gating path is verified. The audit-log Filter button does a fresh load() call (not client-side filter) — to test a filter, fill input + click data-testid='audit-refresh'. Both pages live under /manage-cwt-portal-2026 (auth-protected by AdminLayout)."
+}

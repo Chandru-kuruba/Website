@@ -138,14 +138,19 @@ class CanReferIn(BaseModel):
 
 @router.put("/admin/offer-letters/{offer_id}/can-refer")
 async def admin_set_can_refer(
-    offer_id: str, payload: CanReferIn, _: dict = Depends(require_admin)
+    offer_id: str, payload: CanReferIn, request: Request, admin: dict = Depends(require_admin)
 ):
+    before = await db.offer_letters.find_one({"offer_id": offer_id}, {"_id": 0, "can_refer": 1})
     res = await db.offer_letters.update_one(
         {"offer_id": offer_id},
         {"$set": {"can_refer": bool(payload.can_refer), "can_refer_updated_at": now_utc().isoformat()}},
     )
     if res.matched_count == 0:
         raise HTTPException(404, "Offer letter not found")
+    await audit_log(admin, "offer_letter_can_refer", target_type="offer_letter",
+                    target_id=offer_id,
+                    before={"can_refer": bool((before or {}).get("can_refer"))},
+                    after={"can_refer": bool(payload.can_refer)}, request=request)
     return {"ok": True, "can_refer": bool(payload.can_refer)}
 
 
@@ -232,7 +237,7 @@ async def admin_leaderboard(_: dict = Depends(require_admin)):
 
 
 @router.post("/admin/referral-payouts/_seed-test")
-async def admin_seed_test_payout(admin: dict = Depends(require_admin)):
+async def admin_seed_test_payout(request: Request, admin: dict = Depends(require_admin)):
     """DEV-ONLY: create a fake pending payout row so the admin can preview the
     Mark Paid flow without going through the whole apply→pay dance. Idempotent —
     only inserts when no test row already exists."""
@@ -260,13 +265,18 @@ async def admin_seed_test_payout(admin: dict = Depends(require_admin)):
         "created_by": admin.get("email") or "admin",
     }
     await db.referral_payouts.insert_one(doc)
+    await audit_log(admin, "seed_test_payout", target_type="referral_payout",
+                    target_id=doc["id"], after={"amount_inr": doc["payout_amount_inr"]},
+                    request=request)
     return {"ok": True, "id": doc["id"], "already_existed": False}
 
 
 @router.delete("/admin/referral-payouts/_seed-test")
-async def admin_remove_test_payout(_: dict = Depends(require_admin)):
+async def admin_remove_test_payout(request: Request, admin: dict = Depends(require_admin)):
     """DEV-ONLY: removes all is_test=True payout rows (cleanup)."""
     res = await db.referral_payouts.delete_many({"is_test": True})
+    await audit_log(admin, "wipe_test_payouts", target_type="referral_payout",
+                    extra={"deleted": res.deleted_count}, request=request)
     return {"ok": True, "deleted": res.deleted_count}
 
 

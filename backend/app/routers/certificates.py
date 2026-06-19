@@ -3,12 +3,13 @@ import re
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response as FastAPIResponse
 
 from app.config import DEFAULT_CERT_PRICING, FRONTEND_URL, RAZORPAY_KEY_ID
 from app.db import db
 from app.schemas import CertificateIn, CertificatePricingIn
+from app.services.audit import audit_log
 from app.services.email import render_email_template, send_email_async
 from app.services.helpers import new_id, now_utc
 from app.services.pdf import build_certificate_pdf
@@ -103,7 +104,7 @@ async def verify_certificate(cert_id: Optional[str] = None, name: Optional[str] 
 # ---- Admin CRUD ----
 
 @router.post("/admin/certificates")
-async def create_certificate(payload: CertificateIn, _: dict = Depends(require_admin)):
+async def create_certificate(payload: CertificateIn, request: Request, admin: dict = Depends(require_admin)):
     offer = None
     if payload.offer_id:
         offer = await db.offer_letters.find_one({"offer_id": payload.offer_id})
@@ -193,6 +194,12 @@ async def create_certificate(payload: CertificateIn, _: dict = Depends(require_a
             event_key="certificate_ready",
         )
     doc.pop("_id", None)
+    await audit_log(
+        admin, "certificate_create", target_type="certificate", target_id=cert_id,
+        after={"student_name": doc.get("student_name"), "domain": doc.get("domain"),
+               "offer_id": doc.get("offer_id"), "amount_inr": doc.get("amount_inr")},
+        request=request,
+    )
     return doc
 
 
@@ -203,13 +210,17 @@ async def list_certificates(_: dict = Depends(require_admin)):
 
 
 @router.delete("/admin/certificates/{cid}")
-async def delete_certificate(cid: str, _: dict = Depends(require_admin)):
+async def delete_certificate(cid: str, request: Request, admin: dict = Depends(require_admin)):
+    cert = await db.certificates.find_one({"id": cid}, {"_id": 0})
     await db.certificates.delete_one({"id": cid})
+    await audit_log(admin, "certificate_revoke", target_type="certificate",
+                    target_id=(cert or {}).get("certificate_id") or cid,
+                    before=cert, request=request)
     return {"ok": True}
 
 
 @router.post("/admin/certificates/{cid}/mark-paid")
-async def admin_mark_paid(cid: str, _: dict = Depends(require_admin)):
+async def admin_mark_paid(cid: str, request: Request, admin: dict = Depends(require_admin)):
     cert = await db.certificates.find_one({"id": cid})
     if not cert:
         raise HTTPException(404, "Certificate not found")
@@ -250,6 +261,10 @@ async def admin_mark_paid(cid: str, _: dict = Depends(require_admin)):
             attachments=attachments,
             event_key="certificate_paid_admin",
         )
+    await audit_log(admin, "certificate_mark_paid", target_type="certificate",
+                    target_id=cert.get("certificate_id") or cid,
+                    before={"paid": False}, after={"paid": True, "payment_method": "manual"},
+                    request=request)
     return {"ok": True}
 
 

@@ -28,11 +28,13 @@ ACTIONS = {
     "certificate_mark_paid": "Marked certificate paid",
     "certificate_revoke":    "Revoked certificate",
     "offer_letter_issued":   "Issued offer letter",
+    "offer_letter_delete":   "Deleted offer letter",
     "offer_letter_can_refer":"Toggled can_refer on offer letter",
 
     # internships / leads
     "intern_status_update":  "Updated internship application status",
     "lead_status_update":    "Updated lead status",
+    "lead_delete":           "Deleted lead",
 
     # email infra
     "identity_create":       "Created sender identity",

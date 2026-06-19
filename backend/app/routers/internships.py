@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from app.config import FRONTEND_URL, INTERNSHIP_EMAIL
 from app.db import db, logger
 from app.schemas import InternshipApplicationIn
+from app.services.audit import audit_log
 from app.services.email import render_email_template, send_email_async
 from app.services.helpers import client_ip, new_id, now_utc, rate_limit
 from app.services.security import require_admin
@@ -165,9 +166,18 @@ async def download_resume(aid: str, _: dict = Depends(require_admin)):
 
 
 @router.patch("/admin/internships/{aid}")
-async def update_internship(aid: str, body: dict, _: dict = Depends(require_admin)):
+async def update_internship(aid: str, body: dict, request: Request, admin: dict = Depends(require_admin)):
     allowed = {k: v for k, v in body.items() if k in ("status",)}
     if not allowed:
         raise HTTPException(400, "No valid fields")
+    before = await db.internship_applications.find_one(
+        {"id": aid}, {"_id": 0, "status": 1, "application_id": 1, "name": 1, "email": 1},
+    )
     await db.internship_applications.update_one({"id": aid}, {"$set": allowed})
+    await audit_log(
+        admin, "intern_status_update", target_type="internship_application",
+        target_id=(before or {}).get("application_id") or aid,
+        before={"status": (before or {}).get("status")},
+        after=allowed, request=request,
+    )
     return {"ok": True}

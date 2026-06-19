@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.config import JWT_SECRET, JWT_ALGO, ACCESS_TTL_MIN
 from app.db import db
 from app.schemas import LoginIn, TOTPSetupVerifyIn, TOTPDisableIn
+from app.services.audit import audit_log
 from app.services.helpers import client_ip, now_utc
 from app.services.security import (
     create_access_token,
@@ -39,6 +40,11 @@ async def login(payload: LoginIn, request: Request):
         if count >= 5:
             update["locked_until"] = (now_utc() + timedelta(minutes=15)).isoformat()
         await db.login_attempts.update_one({"identifier": identifier}, {"$set": update}, upsert=True)
+        await audit_log(
+            {"email": email}, "admin_login_failed",
+            target_type="user", target_id=email,
+            extra={"attempt_count": count}, request=request,
+        )
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     if user.get("totp_enabled") and user.get("totp_secret"):
@@ -57,13 +63,23 @@ async def login(payload: LoginIn, request: Request):
         "access_token": access,
     })
     set_auth_cookies(resp, access, refresh)
+    await audit_log(
+        {"id": user["id"], "email": user["email"], "role": user["role"]},
+        "admin_login", target_type="user", target_id=user["email"], request=request,
+    )
     return resp
 
 
 @router.post("/auth/logout")
-async def logout():
+async def logout(request: Request):
     resp = JSONResponse({"ok": True})
     clear_auth_cookies(resp)
+    try:
+        user = await get_current_user(request)
+        await audit_log(user, "admin_logout", target_type="user",
+                        target_id=user.get("email"), request=request)
+    except Exception:
+        pass
     return resp
 
 

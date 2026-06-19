@@ -76,29 +76,7 @@ export default function AdminAuditLog() {
             {rows.length === 0 ? (
               <tr><td colSpan={6} className="px-3 py-8 text-center text-white/40">No events match.</td></tr>
             ) : rows.map((r) => (
-              <>
-                <tr key={r.id} className="hover:bg-white/[0.02] cursor-pointer" onClick={() => toggle(r.id)}
-                  data-testid={`audit-row-${r.id}`}>
-                  <td className="px-3 py-2 text-white/40">{expanded.has(r.id) ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}</td>
-                  <td className="px-3 py-2 font-mono text-[11px] text-white/70">{(r.ts || "").slice(0, 19).replace("T", " ")}</td>
-                  <td className="px-3 py-2"><span className="inline-flex items-center gap-1.5 text-xs"><Shield className="w-3 h-3 text-white/40" />{r.actor_email || "—"}</span></td>
-                  <td className="px-3 py-2"><span className="bg-white/10 text-white/90 px-2 py-0.5 text-[11px] font-mono">{r.action}</span> <span className="text-[11px] text-white/50">{r.action_label}</span></td>
-                  <td className="px-3 py-2 font-mono text-[11px] text-[#FFD43B]">{r.target_id || "—"}</td>
-                  <td className="px-3 py-2 font-mono text-[11px] text-white/40">{r.ip || "—"}</td>
-                </tr>
-                {expanded.has(r.id) && (
-                  <tr className="bg-[#080808]">
-                    <td colSpan={6} className="px-6 py-3">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] font-mono">
-                        <Pre title="BEFORE" data={r.before} />
-                        <Pre title="AFTER" data={r.after} />
-                        {r.extra && <Pre title="EXTRA" data={r.extra} />}
-                        <Pre title="REQUEST" data={{ path: r.path, method: r.method, user_agent: r.user_agent }} />
-                      </div>
-                    </td>
-                  </tr>
-                )}
-              </>
+              <FragmentRow key={r.id} r={r} expanded={expanded} onToggle={toggle} />
             ))}
           </tbody>
         </table>
@@ -114,5 +92,34 @@ function Pre({ title, data }) {
       <div className="text-[9px] uppercase tracking-widest text-white/40 mb-1">{title}</div>
       <pre className="whitespace-pre-wrap break-words text-white/70">{JSON.stringify(data, null, 2)}</pre>
     </div>
+  );
+}
+
+function FragmentRow({ r, expanded, onToggle }) {
+  const isOpen = expanded.has(r.id);
+  return (
+    <>
+      <tr className="hover:bg-white/[0.02] cursor-pointer" onClick={() => onToggle(r.id)}
+        data-testid={`audit-row-${r.id}`}>
+        <td className="px-3 py-2 text-white/40">{isOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}</td>
+        <td className="px-3 py-2 font-mono text-[11px] text-white/70">{(r.ts || "").slice(0, 19).replace("T", " ")}</td>
+        <td className="px-3 py-2"><span className="inline-flex items-center gap-1.5 text-xs"><Shield className="w-3 h-3 text-white/40" />{r.actor_email || "—"}</span></td>
+        <td className="px-3 py-2"><span className="bg-white/10 text-white/90 px-2 py-0.5 text-[11px] font-mono">{r.action}</span> <span className="text-[11px] text-white/50">{r.action_label}</span></td>
+        <td className="px-3 py-2 font-mono text-[11px] text-[#FFD43B]">{r.target_id || "—"}</td>
+        <td className="px-3 py-2 font-mono text-[11px] text-white/40">{r.ip || "—"}</td>
+      </tr>
+      {isOpen && (
+        <tr className="bg-[#080808]">
+          <td colSpan={6} className="px-6 py-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] font-mono">
+              <Pre title="BEFORE" data={r.before} />
+              <Pre title="AFTER" data={r.after} />
+              {r.extra && <Pre title="EXTRA" data={r.extra} />}
+              <Pre title="REQUEST" data={{ path: r.path, method: r.method, user_agent: r.user_agent }} />
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }

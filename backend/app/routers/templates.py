@@ -4,12 +4,13 @@ import secrets
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response as FastAPIResponse
 
 from app.config import COMPANY_TIMEZONE, FRONTEND_URL
 from app.db import db
 from app.schemas import DocTemplateIn, OfferLetterIn
+from app.services.audit import audit_log
 from app.services.email import render_email_template, send_email_async
 from app.services.helpers import new_id, now_utc
 from app.services.pdf import build_offer_letter_pdf
@@ -63,7 +64,7 @@ async def list_offer_letters(_: dict = Depends(require_admin)):
 
 
 @router.post("/admin/offer-letters")
-async def create_offer_letter(payload: OfferLetterIn, _: dict = Depends(require_admin)):
+async def create_offer_letter(payload: OfferLetterIn, request: Request, admin: dict = Depends(require_admin)):
     if payload.application_id:
         existing = await db.offer_letters.find_one({"application_id": payload.application_id})
         if existing:
@@ -157,6 +158,12 @@ async def create_offer_letter(payload: OfferLetterIn, _: dict = Depends(require_
         )
 
     doc.pop("_id", None)
+    await audit_log(
+        admin, "offer_letter_issued", target_type="offer_letter", target_id=doc["offer_id"],
+        after={"student_name": doc.get("student_name"), "student_email": doc.get("student_email"),
+               "domain": doc.get("domain"), "application_id": doc.get("application_id")},
+        request=request,
+    )
     return doc
 
 
@@ -169,8 +176,12 @@ async def get_offer_letter(letter_id: str, _: dict = Depends(require_admin)):
 
 
 @router.delete("/admin/offer-letters/{letter_id}")
-async def delete_offer_letter(letter_id: str, _: dict = Depends(require_admin)):
+async def delete_offer_letter(letter_id: str, request: Request, admin: dict = Depends(require_admin)):
+    offer = await db.offer_letters.find_one({"id": letter_id}, {"_id": 0})
     await db.offer_letters.delete_one({"id": letter_id})
+    await audit_log(admin, "offer_letter_delete", target_type="offer_letter",
+                    target_id=(offer or {}).get("offer_id") or letter_id,
+                    before=offer, request=request)
     return {"ok": True}
 
 

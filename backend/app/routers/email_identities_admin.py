@@ -1,9 +1,10 @@
 """Admin endpoints for sender identities + per-event routing."""
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 
+from app.services.audit import audit_log
 from app.services.email import render_email_template
 from app.services.email_events import all_events
 from app.services.email_identities import (
@@ -66,38 +67,52 @@ async def list_ids(_: dict = Depends(require_admin)) -> List[Dict[str, Any]]:
 
 
 @router.post("/admin/email-identities")
-async def create_id(payload: IdentityIn, admin: dict = Depends(require_admin)):
+async def create_id(payload: IdentityIn, request: Request, admin: dict = Depends(require_admin)):
     new_id = upsert_identity(payload.model_dump(), updated_by=admin.get("email") or "admin")
+    await audit_log(admin, "identity_create", target_type="email_identity",
+                    target_id=new_id,
+                    after={"name": payload.name, "provider": payload.provider,
+                           "from_addr": payload.from_addr},
+                    request=request)
     return {"ok": True, "id": new_id}
 
 
 @router.put("/admin/email-identities/{identity_id}")
 async def update_id(
-    identity_id: str, payload: IdentityIn, admin: dict = Depends(require_admin)
+    identity_id: str, payload: IdentityIn, request: Request, admin: dict = Depends(require_admin)
 ):
     upsert_identity(payload.model_dump(), updated_by=admin.get("email") or "admin",
                     identity_id=identity_id)
     if payload.is_default:
         set_default_identity(identity_id)
+    await audit_log(admin, "identity_update", target_type="email_identity",
+                    target_id=identity_id,
+                    after={"name": payload.name, "provider": payload.provider,
+                           "from_addr": payload.from_addr, "is_default": payload.is_default},
+                    request=request)
     return {"ok": True}
 
 
 @router.delete("/admin/email-identities/{identity_id}")
-async def del_id(identity_id: str, _: dict = Depends(require_admin)):
+async def del_id(identity_id: str, request: Request, admin: dict = Depends(require_admin)):
     try:
         ok = delete_identity(identity_id)
     except ValueError as e:
         raise HTTPException(400, str(e))
     if not ok:
         raise HTTPException(404, "Identity not found")
+    await audit_log(admin, "identity_delete", target_type="email_identity",
+                    target_id=identity_id, request=request)
     return {"ok": True}
 
 
 @router.post("/admin/email-identities/{identity_id}/make-default")
-async def make_default(identity_id: str, _: dict = Depends(require_admin)):
+async def make_default(identity_id: str, request: Request, admin: dict = Depends(require_admin)):
     ok = set_default_identity(identity_id)
     if not ok:
         raise HTTPException(404, "Identity not found")
+    await audit_log(admin, "identity_make_default", target_type="email_identity",
+                    target_id=identity_id, request=request)
     return {"ok": True}
 
 
@@ -153,7 +168,7 @@ async def list_event_routes(_: dict = Depends(require_admin)):
 
 @router.put("/admin/email-events/{event_key}")
 async def set_event_route(
-    event_key: str, payload: RouteIn, admin: dict = Depends(require_admin)
+    event_key: str, payload: RouteIn, request: Request, admin: dict = Depends(require_admin)
 ):
     # Validate event_key exists in the registry
     from app.services.email_events import event_by_key
@@ -163,4 +178,7 @@ async def set_event_route(
         set_route(event_key, payload.identity_id, updated_by=admin.get("email") or "admin")
     except ValueError as e:
         raise HTTPException(400, str(e))
+    await audit_log(admin, "email_route_set", target_type="email_route",
+                    target_id=event_key, after={"identity_id": payload.identity_id},
+                    request=request)
     return {"ok": True}
