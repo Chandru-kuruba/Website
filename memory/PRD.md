@@ -36,6 +36,24 @@ and remove all comments from every frontend page/component (`.js`, `.jsx`, `.css
    - Frontend renders `<CompletedBanner>` (cert ID + verify link), hides week list and submit buttons, blocks the SubmitWorkModal.
    - Admin add/delete of tasks post-freeze is invisible to that intern.
    - The Refer & Earn panel stays fully interactive.
+- ✅ **Audit log — full admin write coverage (Jun 19)** — 27-action catalog wired into 9 router files:
+   - `auth.py`: admin_login, admin_login_failed, admin_logout (logout is best-effort, never 500s).
+   - `leads.py`: lead_status_update, lead_delete.
+   - `certificates.py`: certificate_create, certificate_mark_paid, certificate_revoke.
+   - `templates.py`: offer_letter_issued, offer_letter_delete.
+   - `internships.py`: intern_status_update.
+   - `referrals.py`: offer_letter_can_refer, mark_payout_paid, seed_test_payout, wipe_test_payouts.
+   - `email_identities_admin.py`: identity_create/update/delete/make_default + email_route_set.
+   - `email_templates_admin.py`: email_template_save, email_template_reset.
+   - `email_provider_admin.py`: email_provider_update.
+   - `drive_admin.py`: drive_connected, drive_disconnected, backup_run, backup_delete.
+   - Each row stores actor (id/email/role), action, target_id, before/after snapshots (secret-redacted, 400-char truncated), IP, user-agent, path/method. Browseable at admin `/audit-log` with q/actor/action filters.
+- ✅ **Mongo → Google Drive backup (Jun 19, "yes default")**:
+   - Daily mongodump (gzipped) of `chand_web_tech` at 03:00 IST (configurable), retention=30 (configurable).
+   - One-time Drive OAuth from admin `/backup` page using existing GOOGLE_CLIENT_ID/SECRET + new redirect `/api/oauth/drive/callback` with `drive.file` scope; refresh token stored.
+   - Admin UI: connect/disconnect, folder ID, retention, schedule hour, enabled toggle, last-run status, file list, per-file download, run-now button.
+   - Filename pattern `chand_web_tech__YYYY-MM-DD__HH-MM.gz`.
+   - 2 consecutive failures → email `admin@chandwebtech.com` (best-effort).
 
 ## Backlog (P0/P1/P2)
 - P1: End-to-end functional testing of admin auth, lead capture, appointment booking, certificate verification, payment flow (sandbox).
