@@ -31,6 +31,8 @@ import {
   Mail,
   Shield,
   Cloud,
+  Inbox as InboxQueue,
+  ThumbsUp,
   LogOut,
 } from "lucide-react";
 
@@ -63,6 +65,8 @@ const ITEMS = [
   { to: `${ADMIN_BASE}/email-provider`, label: "Email · Quick Switch", icon: Mail },
   { to: `${ADMIN_BASE}/audit-log`, label: "Audit Log", icon: Shield },
   { to: `${ADMIN_BASE}/backup`, label: "Backups", icon: Cloud },
+  { to: `${ADMIN_BASE}/email-queue`, label: "Email Queue", icon: InboxQueue },
+  { to: `${ADMIN_BASE}/feedback`, label: "Feedback", icon: ThumbsUp },
   { to: `${ADMIN_BASE}/legal`, label: "Legal Pages", icon: Scale },
   { to: `${ADMIN_BASE}/security`, label: "Security & 2FA", icon: ShieldCheck },
 ];

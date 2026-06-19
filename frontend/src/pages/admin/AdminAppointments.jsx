@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../../lib/api";
+import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { X } from "lucide-react";
+import { X, Pencil } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 import SelectionExportBar, { SelectAllCheckbox, RowCheckbox } from "../../components/SelectionExportBar";
 import { useRowSelection } from "../../hooks/useRowSelection";
@@ -21,6 +21,7 @@ const COLUMNS = [
 
 export default function AdminAppointments() {
   const [rows, setRows] = useState([]);
+  const [metaEditing, setMetaEditing] = useState(null);
   const tableRef = useRef(null);
   const sel = useRowSelection(rows);
 
@@ -63,16 +64,108 @@ export default function AdminAppointments() {
                 <Td><span className={`text-xs font-mono-tag uppercase ${a.status === "cancelled" ? "text-red-400" : "text-green-400"}`}>{a.status}</span></Td>
                 <Td><a href={a.meeting_link} target="_blank" rel="noreferrer" className="text-[#002FA7] underline text-xs">open</a></Td>
                 <Td>
-                  {a.status !== "cancelled" && (
-                    <button data-testid={`appt-cancel-${a.id}`} onClick={() => cancel(a.id)} className="text-white/40 hover:text-[#E53935]"><X className="w-4 h-4" /></button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    <button data-testid={`appt-meta-${a.id}`} onClick={() => setMetaEditing(a)}
+                      title="Set quote / payment link"
+                      className="text-white/40 hover:text-[#FFD43B]"><Pencil className="w-4 h-4" /></button>
+                    {a.status !== "cancelled" && (
+                      <button data-testid={`appt-cancel-${a.id}`} onClick={() => cancel(a.id)} className="text-white/40 hover:text-[#E53935]"><X className="w-4 h-4" /></button>
+                    )}
+                  </div>
                 </Td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      {metaEditing && (
+        <MetaModal appt={metaEditing} onClose={() => setMetaEditing(null)} onSaved={() => { setMetaEditing(null); load(); }} />
+      )}
     </div>
+  );
+}
+
+function MetaModal({ appt, onClose, onSaved }) {
+  const [form, setForm] = useState({
+    quoted_amount_inr: appt.quoted_amount_inr ?? "",
+    deposit_percent: appt.deposit_percent ?? "",
+    payment_link: appt.payment_link || "",
+    notes: appt.notes || "",
+  });
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const body = {
+        quoted_amount_inr: form.quoted_amount_inr === "" ? null : Number(form.quoted_amount_inr),
+        deposit_percent: form.deposit_percent === "" ? null : Number(form.deposit_percent),
+        payment_link: form.payment_link || null,
+        notes: form.notes || null,
+      };
+      await api.put(`/admin/appointments/${appt.id}/meta`, body);
+      toast.success("Saved");
+      onSaved();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || e.message);
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-[#0A0A0A] border border-white/15 w-full max-w-lg" onClick={(e) => e.stopPropagation()} data-testid="appt-meta-modal">
+        <div className="border-b border-white/10 p-4 flex items-center justify-between">
+          <div>
+            <div className="text-[10px] uppercase tracking-widest text-white/40 font-mono-tag">Quote &amp; Payment</div>
+            <div className="text-white font-display text-lg">{appt.name}</div>
+          </div>
+          <button onClick={onClose} data-testid="appt-meta-close" className="text-white/40 hover:text-white"><X className="w-5 h-5" /></button>
+        </div>
+        <div className="p-5 space-y-4">
+          <Field label="Quoted amount (INR)">
+            <input type="number" min="0" data-testid="appt-meta-amount"
+              value={form.quoted_amount_inr}
+              onChange={(e) => setForm({ ...form, quoted_amount_inr: e.target.value })}
+              className="w-full bg-black/40 border border-white/10 px-3 py-2 text-white text-sm" />
+          </Field>
+          <Field label="Deposit % (0–100)">
+            <input type="number" min="0" max="100" data-testid="appt-meta-deposit"
+              value={form.deposit_percent}
+              onChange={(e) => setForm({ ...form, deposit_percent: e.target.value })}
+              className="w-full bg-black/40 border border-white/10 px-3 py-2 text-white text-sm" />
+          </Field>
+          <Field label="Payment / lock-in link">
+            <input type="url" data-testid="appt-meta-link" placeholder="https://…"
+              value={form.payment_link}
+              onChange={(e) => setForm({ ...form, payment_link: e.target.value })}
+              className="w-full bg-black/40 border border-white/10 px-3 py-2 text-white text-sm" />
+          </Field>
+          <Field label="Internal notes">
+            <textarea rows={3} data-testid="appt-meta-notes"
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              className="w-full bg-black/40 border border-white/10 px-3 py-2 text-white text-sm resize-y" />
+          </Field>
+        </div>
+        <div className="border-t border-white/10 p-4 flex items-center justify-end gap-2">
+          <button onClick={onClose} className="text-white/60 hover:text-white text-sm px-3 py-2">Cancel</button>
+          <button onClick={save} disabled={saving} data-testid="appt-meta-save"
+            className="bg-[#FFD43B] text-[#0A0A0A] px-4 py-2 text-xs font-bold hover:bg-[#FFC107] disabled:opacity-50">
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, children }) {
+  return (
+    <label className="block">
+      <span className="text-[10px] uppercase tracking-widest text-white/40 font-mono-tag block mb-1">{label}</span>
+      {children}
+    </label>
   );
 }
 
