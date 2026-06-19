@@ -229,6 +229,45 @@ async def admin_leaderboard(_: dict = Depends(require_admin)):
     return out
 
 
+@router.post("/admin/referral-payouts/_seed-test")
+async def admin_seed_test_payout(admin: dict = Depends(require_admin)):
+    """DEV-ONLY: create a fake pending payout row so the admin can preview the
+    Mark Paid flow without going through the whole apply→pay dance. Idempotent —
+    only inserts when no test row already exists."""
+    from app.services.helpers import new_id, now_utc
+    existing = await db.referral_payouts.find_one({"id": "TEST-PAYOUT-DEMO"})
+    if existing:
+        return {"ok": True, "id": existing["id"], "already_existed": True}
+    doc = {
+        "id": "TEST-PAYOUT-DEMO",
+        "referrer_offer_id": "CWT-OL-TEST-001",
+        "referrer_name": "Demo Referrer (TEST)",
+        "referrer_email": "demo-referrer@example.com",
+        "referrer_upi_id": "demo@upi",
+        "referred_application_id": "TEST-APP-001",
+        "referred_name": "Demo Referred Student (TEST)",
+        "referred_email": "demo-student@example.com",
+        "certificate_id": "TEST-CERT-001",
+        "certificate_amount_inr": 4990.0,
+        "payout_amount_inr": 499.0,
+        "payout_percent": 10.0,
+        "payout_status": "pending",
+        "is_test": True,
+        "created_at": now_utc(),
+        "paid_at": None,
+        "created_by": admin.get("email") or "admin",
+    }
+    await db.referral_payouts.insert_one(doc)
+    return {"ok": True, "id": doc["id"], "already_existed": False}
+
+
+@router.delete("/admin/referral-payouts/_seed-test")
+async def admin_remove_test_payout(_: dict = Depends(require_admin)):
+    """DEV-ONLY: removes all is_test=True payout rows (cleanup)."""
+    res = await db.referral_payouts.delete_many({"is_test": True})
+    return {"ok": True, "deleted": res.deleted_count}
+
+
 @router.get("/admin/referral-payouts")
 async def admin_list_payouts(
     status: Optional[str] = None, _: dict = Depends(require_admin)

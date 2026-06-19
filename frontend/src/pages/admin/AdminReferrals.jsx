@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Users, Trophy, Copy, Search, IndianRupee, CheckCircle2, Clock, AlertTriangle } from "lucide-react";
+import { Users, Trophy, Copy, Search, IndianRupee, CheckCircle2, Clock, AlertTriangle, FlaskConical, Trash2 } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 
 export default function AdminReferrals() {
@@ -68,6 +68,28 @@ export default function AdminReferrals() {
       toast.success("Referral link copied");
     } catch {
       toast.error("Copy failed");
+    }
+  };
+
+  const seedTest = async () => {
+    try {
+      const { data } = await api.post("/admin/referral-payouts/_seed-test");
+      toast.success(data.already_existed ? "Test payout already present" : "Test payout created — see Payouts tab");
+      setTab("payouts");
+      load();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || e.message);
+    }
+  };
+
+  const wipeTest = async () => {
+    if (!window.confirm("Remove all TEST payout rows? (Real payouts are untouched.)")) return;
+    try {
+      const { data } = await api.delete("/admin/referral-payouts/_seed-test");
+      toast.success(`Cleaned ${data.deleted} test row${data.deleted === 1 ? "" : "s"}`);
+      load();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || e.message);
     }
   };
 
@@ -161,6 +183,25 @@ export default function AdminReferrals() {
             className="flex-1 bg-transparent text-sm focus:outline-none placeholder:text-white/30 text-white"
           />
         </div>
+        {/* DEV: seed/clean test payouts */}
+        <div className="flex items-center gap-1 border border-white/10 bg-[#0A0A0A] p-1">
+          <button
+            onClick={seedTest}
+            data-testid="seed-test-payout"
+            className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-yellow-300 hover:bg-white/10 px-2 py-1.5"
+            title="Insert a fake pending payout so you can try the Mark Paid flow"
+          >
+            <FlaskConical className="w-3.5 h-3.5" /> Seed test payout
+          </button>
+          <button
+            onClick={wipeTest}
+            data-testid="wipe-test-payout"
+            className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-white/50 hover:bg-white/10 px-2 py-1.5"
+            title="Remove all is_test=true rows"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       {busy && <div className="text-white/40 text-sm mb-4">Loading…</div>}
@@ -235,7 +276,10 @@ export default function AdminReferrals() {
               ) : filteredPayouts.map((p) => (
                 <tr key={p.id} className="hover:bg-white/[0.02]" data-testid={`payout-row-${p.id}`}>
                   <td className="px-4 py-3">
-                    <div className="font-medium">{p.referrer_name || "—"}</div>
+                    <div className="font-medium inline-flex items-center gap-2">
+                      {p.referrer_name || "—"}
+                      {p.is_test && <span className="text-[9px] bg-yellow-300 text-black px-1.5 font-mono font-bold uppercase tracking-wider">test</span>}
+                    </div>
                     <div className="text-[10px] text-[#FFD43B] font-mono">{p.referrer_offer_id}</div>
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-white/70">{p.referrer_upi_id || "— no UPI saved —"}</td>
