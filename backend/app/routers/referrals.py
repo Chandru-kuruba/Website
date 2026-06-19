@@ -8,7 +8,9 @@ Admin controls who is allowed to refer via `can_refer` on each offer letter.
 """
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from app.services.audit import audit_log
 from pydantic import BaseModel
 
 from app.db import db, logger
@@ -299,7 +301,7 @@ async def admin_list_payouts(
 
 @router.put("/admin/referral-payouts/{payout_id}/mark-paid")
 async def admin_mark_payout_paid(
-    payout_id: str, admin: dict = Depends(require_admin)
+    payout_id: str, request: Request, admin: dict = Depends(require_admin)
 ):
     """Marks the payout as paid + emails the referrer with confirmation."""
     payout = await db.referral_payouts.find_one({"id": payout_id})
@@ -353,4 +355,7 @@ async def admin_mark_payout_paid(
         except Exception as e:
             logger.error(f"[PAYOUT] notify referrer email failed: {e}")
 
+    await audit_log(admin, "mark_payout_paid", target_type="referral_payout", target_id=payout_id,
+                    before={"status": "pending"}, after={"status": "paid", "amount_inr": payout.get("payout_amount_inr")},
+                    request=request)
     return {"ok": True, "paid_at": now, "payout_id": payout_id}

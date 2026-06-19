@@ -53,6 +53,8 @@ import AdminEmailProvider from "@/pages/admin/AdminEmailProvider";
 import AdminEmailIdentities from "@/pages/admin/AdminEmailIdentities";
 import AdminEmailRouting from "@/pages/admin/AdminEmailRouting";
 import AdminEmailTemplates from "@/pages/admin/AdminEmailTemplates";
+import AdminAuditLog from "@/pages/admin/AdminAuditLog";
+import AdminBackup from "@/pages/admin/AdminBackup";
 import AdminWhatsAppGroups from "@/pages/admin/AdminWhatsAppGroups";
 import AdminSecurity from "@/pages/admin/AdminSecurity";
 import AdminLegal from "@/pages/admin/AdminLegal";
@@ -126,6 +128,8 @@ function App() {
             <Route path="email-identities" element={<AdminEmailIdentities />} />
             <Route path="email-routing" element={<AdminEmailRouting />} />
             <Route path="email-templates" element={<AdminEmailTemplates />} />
+            <Route path="audit-log" element={<AdminAuditLog />} />
+            <Route path="backup" element={<AdminBackup />} />
             <Route path="security" element={<AdminSecurity />} />
             <Route path="legal" element={<AdminLegal />} />
           </Route>

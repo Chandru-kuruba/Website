@@ -29,6 +29,8 @@ import {
   ToggleRight,
   Trophy,
   Mail,
+  Shield,
+  Cloud,
   LogOut,
 } from "lucide-react";
 
@@ -59,6 +61,8 @@ const ITEMS = [
   { to: `${ADMIN_BASE}/email-routing`, label: "Email · Event Routing", icon: Mail },
   { to: `${ADMIN_BASE}/email-templates`, label: "Email · Templates", icon: Mail },
   { to: `${ADMIN_BASE}/email-provider`, label: "Email · Quick Switch", icon: Mail },
+  { to: `${ADMIN_BASE}/audit-log`, label: "Audit Log", icon: Shield },
+  { to: `${ADMIN_BASE}/backup`, label: "Backups", icon: Cloud },
   { to: `${ADMIN_BASE}/legal`, label: "Legal Pages", icon: Scale },
   { to: `${ADMIN_BASE}/security`, label: "Security & 2FA", icon: ShieldCheck },
 ];
