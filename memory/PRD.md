@@ -30,6 +30,12 @@ and remove all comments from every frontend page/component (`.js`, `.jsx`, `.css
 - ✅ Backend boots, seeds admin, starts reminder/email/backup background loops.
 - ✅ Frontend builds and serves homepage successfully.
 - ✅ Stripped all comments from 59 frontend `.js`/`.jsx`/`.css` files using a Babel-parser-based safe stripper that preserves strings/regex/JSX (no false-positive on `http://` in template literals).
+- ✅ **Intern post-certificate freeze (Jun 19)** — once an intern's certificate is `paid: true`, their `/tasks` page is frozen:
+   - Backend `/api/tasks/unlock` returns `completed:true, tasks:[]` + the certificate metadata.
+   - Backend `/api/tasks/submit-work` and `/api/tasks/file/{id}` return 403 with `"completed"` message.
+   - Frontend renders `<CompletedBanner>` (cert ID + verify link), hides week list and submit buttons, blocks the SubmitWorkModal.
+   - Admin add/delete of tasks post-freeze is invisible to that intern.
+   - The Refer & Earn panel stays fully interactive.
 
 ## Backlog (P0/P1/P2)
 - P1: End-to-end functional testing of admin auth, lead capture, appointment booking, certificate verification, payment flow (sandbox).
