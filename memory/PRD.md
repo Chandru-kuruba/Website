@@ -1,0 +1,40 @@
+# Chand Web Tech — PRD
+
+## Original Problem Statement
+Clone the public repo https://github.com/Chandru-kuruba/Website (branch `main-5`),
+set it up with the provided `.env` configuration (live SMTP/Razorpay/Google keys),
+and remove all comments from every frontend page/component (`.js`, `.jsx`, `.css`).
+
+## Architecture
+- **Backend**: FastAPI (`/app/backend`) with modular routers under `app/routers/*`, services under `app/services/*`, config in `app/config.py`, Motor MongoDB driver.
+- **Frontend**: React 19 + CRACO + Tailwind + Radix UI + react-router-dom 7 (`/app/frontend`).
+- **DB**: MongoDB at `mongodb://localhost:27017`, database `chand_web_tech`.
+- **Infra**: Supervisor manages `backend` (uvicorn, port 8001) and `frontend` (craco start, port 3000). Public access via REACT_APP_BACKEND_URL.
+
+## Personas
+1. **Public visitor** — browses services/projects/blog, books appointments, requests quotes, applies for internships, verifies certificates.
+2. **Admin (`admin@chandwebtech.com`)** — full management dashboard at `/manage-cwt-portal-2026` (leads, appointments, internships, tasks, blog, certificates, payments, email, audit, backup, etc.).
+3. **Intern** — receives offer letters, completes tasks, submits work, gets certificates.
+
+## Core Requirements
+- All public + admin routes from `App.js` work behind ProtectedRoute for admin.
+- Background jobs: appointment reminders, email queue worker, Google-Drive backup scheduler.
+- Integrations: Razorpay payments, Google Calendar OAuth, SMTP (GoDaddy), Resend (optional), IPInfo.
+- Seeds run on startup: admin user, demo content, legal pages.
+
+## Implemented (Jun 2026)
+- ✅ Cloned `main-5` branch into `/app/{backend,frontend}` (overwrote existing scaffolding).
+- ✅ Installed Python deps (filtered out emergentintegrations/litellm — not used by app code).
+- ✅ Installed frontend deps via `yarn`.
+- ✅ Wrote provided `.env` to `/app/backend/.env` (FRONTEND_URL + GOOGLE_REDIRECT_URI updated to actual preview host `chand-saas-hub.preview.emergentagent.com`).
+- ✅ Backend boots, seeds admin, starts reminder/email/backup background loops.
+- ✅ Frontend builds and serves homepage successfully.
+- ✅ Stripped all comments from 59 frontend `.js`/`.jsx`/`.css` files using a Babel-parser-based safe stripper that preserves strings/regex/JSX (no false-positive on `http://` in template literals).
+
+## Backlog (P0/P1/P2)
+- P1: End-to-end functional testing of admin auth, lead capture, appointment booking, certificate verification, payment flow (sandbox).
+- P2: Review live Razorpay keys — recommend switching to test mode for QA.
+- P2: ESLint cleanup of pre-existing warnings (unescaped entities, empty blocks, calendar nested components).
+
+## Next Action Items
+- Run testing agent (backend + frontend) to verify e2e flows.

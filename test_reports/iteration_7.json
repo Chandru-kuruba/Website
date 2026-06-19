@@ -1,0 +1,43 @@
+{
+  "summary": "Iteration 7 smoke test of freshly cloned main-5 branch. Backend: 20/20 pytest cases passed covering health, admin auth, protected endpoints (leads/appointments/projects/blog/legal), public reads, lead capture + honeypot, newsletter subscribe + dedup + honeypot. Frontend: home page renders with hero text, all public navigation works, admin login at /manage-cwt-portal-2026/login authenticates and redirects to dashboard, all sidebar links (Leads, Appointments, Projects, Blog) navigate without errors, certificate verification shows proper 'Certificate Not Found' for invalid ID, 404 catch-all renders. Frontend comment removal verified — grep found zero JS/JSX/CSS comments (only `accept=\"image/*\"` JSX attribute matched, which is not a comment).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/admin/projects", "issue": "Returns 405 Method Not Allowed. Admin projects use public GET /api/projects + admin POST/PUT/DELETE on /api/admin/projects. Not a bug, just a non-uniform admin API surface — fine but worth noting."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Admin area initial load", "issue": "Two 401 console errors fired before login because the AuthProvider probes /api/auth/me on app boot. Expected behaviour but creates console noise. Consider suppressing on the public login route.", "affected_selectors": ["/api/auth/me"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration7_smoke.py",
+    "/app/test_reports/pytest/iteration7_results.xml"
+  ],
+  "action_items": [
+    "(Optional) Suppress the /api/auth/me 401 console errors before login by silently catching the initial me-probe — purely cosmetic.",
+    "(Optional) Consider adding GET /api/admin/projects that wraps the public listing for API uniformity."
+  ],
+  "critical_code_review_comments": [
+    "Routers correctly exclude MongoDB `_id` via projection ({'_id': 0}) or doc.pop('_id') — good.",
+    "Lead capture endpoint is documented as POST /api/auth/admin/login in the review request but actual endpoint is POST /api/auth/login. Documentation/contract drift, code itself is fine.",
+    "Lead route triggers live SMTP send_email_async on every public POST (fire-and-forget). Per user instruction this was avoided in tests by using TEST_ prefixed names, but during real traffic each lead WILL trigger live admin notification + client acknowledgement emails. Confirmed by design.",
+    "Login attempt lockout uses string-compared ISO timestamps in `locked_until > now_utc().isoformat()` — relies on ISO 8601 lexicographic ordering, which works for UTC but is brittle if timezone-offset strings ever appear. Consider storing as datetime.",
+    "JWT refresh_token endpoint sets cookie with samesite='none' & secure=True — correct for cross-origin preview, good.",
+    "All public-write endpoints (leads, newsletter, appointments, internship) implement honeypot field `website_url` — verified working for leads + newsletter.",
+    "Frontend admin route base is correctly read from /app/frontend/src/lib/adminPath.js -> '/manage-cwt-portal-2026' (no leaked /admin path)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration7_smoke.py (new)"
+  ],
+  "success_rate": {"backend": "100% (20/20)", "frontend": "100% of tested flows"},
+  "test_credentials": "admin@chandwebtech.com / ChandAdmin@2026 — seeded from /app/backend/.env on backend startup",
+  "seed_data_creation": "None. Test created a TEST_ prefixed lead and a TEST_ newsletter subscriber, then deleted the lead via DELETE /api/admin/leads/{id}. Newsletter subscriber left in DB but is harmless (TEST_news_<hex>@example.com).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend test file at /app/backend/tests/test_iteration7_smoke.py is a clean session-scoped pytest covering the critical flows; safe to re-run. Frontend comment removal verified clean. If retesting, avoid running newsletter broadcast / payment / internship application endpoints — they trigger live SMTP/Razorpay side effects.",
+  "rca of the issue": "No bugs found. Application boots cleanly, admin auth works end-to-end, comment-stripping did not break any JSX/JS/CSS file."
+}
