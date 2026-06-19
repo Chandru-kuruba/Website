@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import {
   ArrowUpRight, Download, FileText, ShieldCheck, Calendar,
   CheckCircle2, Lock, Upload, X, Clock, AlertTriangle, XCircle,
-  Share2, Copy, Users,
+  Share2, Copy, Users, Trophy,
 } from "lucide-react";
 
 export default function Tasks() {
@@ -85,7 +85,7 @@ export default function Tasks() {
         )}
       </section>
 
-      {submitWeek !== null && result && (
+      {submitWeek !== null && result && !result.completed && (
         <SubmitWorkModal
           offerId={offerId}
           week={submitWeek}
@@ -144,7 +144,7 @@ const STATUS_META = {
 };
 
 function Unlocked({ result, offerId, onBack, submissions, onSubmitWeek, refStats, onRefStatsRefresh }) {
-  const { intern, config, tasks } = result;
+  const { intern, config, tasks, completed, certificate } = result;
   const duration = config.duration_weeks || 0;
   const taskByWeek = {}; for (const t of tasks) taskByWeek[t.week_number] = t;
   const subByWeek = {}; for (const s of submissions) subByWeek[s.week_number] = s;
@@ -168,7 +168,11 @@ function Unlocked({ result, offerId, onBack, submissions, onSubmitWeek, refStats
         <Stat label="Intern" value={intern.name} testid="intern-name" />
         <Stat label="Domain" value={intern.domain} accent testid="intern-domain" />
         <Stat label="Duration" value={`${duration} ${duration === 1 ? "week" : "weeks"}`} />
-        <Stat label="Submissions" value={`${submissions.length} / ${duration}`} positive />
+        {completed ? (
+          <Stat label="Status" value="Completed" positive testid="intern-status" />
+        ) : (
+          <Stat label="Submissions" value={`${submissions.length} / ${duration}`} positive />
+        )}
       </div>
 
       {(intern.start_date || intern.end_date) && (
@@ -177,11 +181,14 @@ function Unlocked({ result, offerId, onBack, submissions, onSubmitWeek, refStats
         </div>
       )}
 
-      {config.description && (
+      {config.description && !completed && (
         <p className="mt-6 text-[#4B5563] max-w-3xl leading-relaxed">{config.description}</p>
       )}
 
-      {}
+      {completed && (
+        <CompletedBanner certificate={certificate} internName={intern.name} />
+      )}
+
       {refStats?.intern?.can_refer && (
         <ReferralPanel
           offerId={offerId}
@@ -190,25 +197,87 @@ function Unlocked({ result, offerId, onBack, submissions, onSubmitWeek, refStats
         />
       )}
 
-      <div className="mt-10">
-        <h3 className="font-display text-2xl font-bold tracking-tight mb-6">Week-by-week tasks</h3>
+      {!completed && (
+        <div className="mt-10">
+          <h3 className="font-display text-2xl font-bold tracking-tight mb-6">Week-by-week tasks</h3>
 
-        {duration === 0 ? (
-          <EmptyState />
-        ) : (
-          <div className="space-y-3" data-testid="weeks-list">
-            {weeks.map(({ week, task, submission }) => (
-              <WeekRow
-                key={week}
-                week={week}
-                task={task}
-                submission={submission}
-                offerId={offerId}
-                onSubmit={() => onSubmitWeek(week)}
-              />
-            ))}
+          {duration === 0 ? (
+            <EmptyState />
+          ) : (
+            <div className="space-y-3" data-testid="weeks-list">
+              {weeks.map(({ week, task, submission }) => (
+                <WeekRow
+                  key={week}
+                  week={week}
+                  task={task}
+                  submission={submission}
+                  offerId={offerId}
+                  onSubmit={() => onSubmitWeek(week)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CompletedBanner({ certificate, internName }) {
+  const verifyUrl = certificate?.certificate_id
+    ? `/verify-certificate?id=${encodeURIComponent(certificate.certificate_id)}`
+    : null;
+  return (
+    <div
+      data-testid="internship-completed-banner"
+      className="mt-8 border border-[#FFD43B] bg-gradient-to-br from-[#FFF8E1] to-white p-6 md:p-8"
+    >
+      <div className="flex items-start gap-4">
+        <div className="shrink-0 w-12 h-12 bg-[#FFD43B] flex items-center justify-center">
+          <Trophy className="w-6 h-6 text-[#0A0A0A]" strokeWidth={2.2} />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#664D00]">
+            / Internship Completed
           </div>
-        )}
+          <h3 className="font-display text-2xl md:text-3xl font-bold tracking-tight mt-1">
+            Congratulations{internName ? `, ${internName}` : ""} — your certificate is paid &amp; live.
+          </h3>
+          <p className="text-sm text-[#4B5563] mt-2 max-w-2xl leading-relaxed">
+            Your task portal is now frozen: no further submissions or downloads are required.
+            Future task changes from admin will not affect you. The <b>Refer &amp; Earn</b> panel below
+            stays open — keep referring and keep earning.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            {certificate?.certificate_id && (
+              <div
+                className="inline-flex items-center gap-2 bg-[#0A0A0A] text-white px-3 py-2"
+                data-testid="completed-cert-id"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#FFD43B]" />
+                <span className="text-[10px] uppercase tracking-widest font-mono-tag text-white/50">
+                  Certificate ID
+                </span>
+                <span className="font-mono text-sm tracking-tight">{certificate.certificate_id}</span>
+              </div>
+            )}
+            {verifyUrl && (
+              <a
+                href={verifyUrl}
+                data-testid="completed-verify-link"
+                className="inline-flex items-center gap-1.5 border border-[#0A0A0A] text-[#0A0A0A] px-4 py-2 text-sm font-medium hover:bg-[#0A0A0A] hover:text-white transition-colors duration-200"
+              >
+                Verify Certificate <ArrowUpRight className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+          {certificate?.issue_date && (
+            <div className="mt-3 text-[11px] text-[#6B7280] font-mono-tag">
+              Issued {certificate.issue_date}
+              {certificate.paid_at ? ` · Paid ${String(certificate.paid_at).slice(0, 10)}` : ""}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

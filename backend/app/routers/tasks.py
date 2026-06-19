@@ -385,10 +385,32 @@ async def _verify_intern(offer_letter_id: str) -> dict:
     return offer
 
 
+async def _intern_completion(offer_id: str) -> Optional[dict]:
+    """Return the paid certificate doc for this offer letter, or None.
+
+    Once a paid certificate exists, the intern's task page is FROZEN — no further
+    submissions, no PDF downloads, and admin task changes are no longer visible.
+    Only the referral panel stays interactive.
+    """
+    if not offer_id:
+        return None
+    cert = await db.certificates.find_one(
+        {"offer_id": offer_id, "paid": True},
+        {"_id": 0, "certificate_id": 1, "issue_date": 1, "paid_at": 1, "domain": 1},
+    )
+    return cert or None
+
+
 @router.post("/tasks/unlock")
 async def public_unlock_tasks(payload: UnlockIn):
     """Single-step: enter offer letter ID → returns intern info, their domain's
-    config + all week-wise tasks for that domain (only if domain is OPEN)."""
+    config + all week-wise tasks for that domain (only if domain is OPEN).
+
+    If the intern has already received a PAID certificate, the task page is
+    frozen: tasks list is returned empty so admin changes don't affect the
+    intern any more, and a `completed: True` flag is returned. Only the
+    referral panel stays interactive on the frontend.
+    """
     offer = await _verify_intern(payload.offer_letter_id)
     intern_domain = (offer.get("domain") or "").strip()
     if not intern_domain:
@@ -402,6 +424,27 @@ async def public_unlock_tasks(payload: UnlockIn):
         )
     if not config.get("is_open"):
         raise HTTPException(403, f"Tasks for '{intern_domain}' are currently closed.")
+
+    completion_cert = await _intern_completion(offer.get("offer_id"))
+    if completion_cert:
+        return {
+            "intern": {
+                "name": offer.get("student_name"),
+                "domain": intern_domain,
+                "offer_id": offer.get("offer_id"),
+                "start_date": offer.get("start_date"),
+                "end_date": offer.get("end_date"),
+            },
+            "config": _strip(config),
+            "tasks": [],
+            "completed": True,
+            "certificate": {
+                "certificate_id": completion_cert.get("certificate_id"),
+                "issue_date": completion_cert.get("issue_date"),
+                "paid_at": completion_cert.get("paid_at"),
+                "domain": completion_cert.get("domain") or intern_domain,
+            },
+        }
 
     now_iso = now_utc().isoformat()
     tasks = (
@@ -429,6 +472,7 @@ async def public_unlock_tasks(payload: UnlockIn):
         },
         "config": _strip(config),
         "tasks": [_strip(t) for t in tasks],
+        "completed": False,
     }
 
 
@@ -455,6 +499,8 @@ async def public_task_download(task_id: str, offer_letter_id: str):
     offer = await _verify_intern(offer_letter_id)
     if (offer.get("domain") or "").strip() != task.get("domain", "").strip():
         raise HTTPException(403, "This task is not assigned to your domain.")
+    if await _intern_completion(offer.get("offer_id")):
+        raise HTTPException(403, "Your internship is completed. Task downloads are closed.")
 
     pdf_bytes = base64.b64decode(task["pdf_b64"])
     return FastAPIResponse(
@@ -493,6 +539,8 @@ async def public_submit_work(
     intern_domain = (offer.get("domain") or "").strip()
     if not intern_domain:
         raise HTTPException(400, "Your offer letter is missing a domain. Contact admin.")
+    if await _intern_completion(offer.get("offer_id")):
+        raise HTTPException(403, "Your internship is completed. Submissions are closed.")
 
     config = await db.domain_configs.find_one({"domain": intern_domain})
     if not config:
