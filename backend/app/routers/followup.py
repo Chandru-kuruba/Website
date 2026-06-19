@@ -11,10 +11,11 @@ The same `reschedule_token` is reused as the feedback token (one secret per
 appointment).
 """
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.db import db
+from app.services.audit import audit_log
 from app.services.helpers import now_utc
 from app.services.security import require_admin
 
@@ -105,15 +106,24 @@ async def post_feedback(token: str, payload: FeedbackIn):
 
 @router.put("/admin/appointments/{appt_id}/meta")
 async def admin_set_appointment_meta(
-    appt_id: str, payload: AppointmentMetaIn, _: dict = Depends(require_admin)
+    appt_id: str, payload: AppointmentMetaIn, request: Request, admin: dict = Depends(require_admin)
 ):
     update = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update:
         raise HTTPException(400, "Nothing to update.")
+    before = await db.appointments.find_one(
+        {"id": appt_id},
+        {"_id": 0, "quoted_amount_inr": 1, "deposit_percent": 1, "payment_link": 1, "notes": 1, "name": 1},
+    )
     update["meta_updated_at"] = now_utc().isoformat()
     res = await db.appointments.update_one({"id": appt_id}, {"$set": update})
     if res.matched_count == 0:
         raise HTTPException(404, "Appointment not found")
+    await audit_log(
+        admin, "appointment_meta_update", target_type="appointment",
+        target_id=(before or {}).get("name") or appt_id,
+        before=before, after=update, request=request,
+    )
     return {"ok": True}
 
 

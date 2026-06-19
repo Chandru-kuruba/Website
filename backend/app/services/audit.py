@@ -32,6 +32,7 @@ ACTIONS = {
     "offer_letter_can_refer":"Toggled can_refer on offer letter",
 
     # internships / leads
+    "appointment_meta_update": "Updated appointment quote/payment meta",
     "intern_status_update":  "Updated internship application status",
     "lead_status_update":    "Updated lead status",
     "lead_delete":           "Deleted lead",
