@@ -54,6 +54,13 @@ and remove all comments from every frontend page/component (`.js`, `.jsx`, `.css
    - Admin UI: connect/disconnect, folder ID, retention, schedule hour, enabled toggle, last-run status, file list, per-file download, run-now button.
    - Filename pattern `chand_web_tech__YYYY-MM-DD__HH-MM.gz`.
    - 2 consecutive failures → email `admin@chandwebtech.com` (best-effort).
+- ✅ **Deployment-readiness cross-check (Jun 19)**:
+   - Mapped all 161 backend endpoints against 140 frontend `api.*` calls — closed the 3 production-blocker gaps:
+     - **AdminEmailQueue.jsx** (`/manage-cwt-portal-2026/email-queue`) — calls `GET /admin/email-queue/{stats,jobs}`, 8 stat cards, status filter pills.
+     - **AdminFeedback.jsx** (`/manage-cwt-portal-2026/feedback`) — calls `GET /admin/feedback`, 4 stat cards, table.
+     - **Appointment-meta modal** in `AdminAppointments.jsx` — pencil button per row → 4-field form → `PUT /admin/appointments/{id}/meta` (quoted_amount_inr, deposit_percent, payment_link, notes); now also writes an `appointment_meta_update` row to the audit log.
+   - Sidebar gained "Email Queue" + "Feedback" entries.
+   - `deployment_agent` PASS: no hardcoded secrets, env vars properly loaded, CORS valid, supervisor config valid, MongoDB-only, no ML/blockchain deps.
 
 ## Backlog (P0/P1/P2)
 - P1: End-to-end functional testing of admin auth, lead capture, appointment booking, certificate verification, payment flow (sandbox).
