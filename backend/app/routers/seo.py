@@ -8,16 +8,14 @@ from app.db import db
 from app.services.helpers import xml_escape
 
 router = APIRouter(prefix="/api")
+sitemap_router = APIRouter()
 
 
 def _site() -> str:
     return PUBLIC_SITE_URL.rstrip("/")
 
 
-@router.get("/sitemap-dynamic.xml")
-async def sitemap_dynamic():
-    """Dynamic sitemap covering DB-backed URLs (blog posts + projects).
-    Static routes live in /public/sitemap.xml."""
+async def _build_sitemap_xml() -> str:
     site = _site()
     parts: List[str] = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -55,7 +53,25 @@ async def sitemap_dynamic():
         )
 
     parts.append("</urlset>")
-    return Response(content="\n".join(parts), media_type="application/xml")
+    return "\n".join(parts)
+
+
+@router.get("/sitemap-dynamic.xml", include_in_schema=False)
+async def sitemap_dynamic_legacy():
+    """Backward-compat alias under /api/. New canonical URL is /sitemap-dynamic.xml."""
+    xml = await _build_sitemap_xml()
+    return Response(content=xml, media_type="application/xml")
+
+
+@sitemap_router.get("/sitemap-dynamic.xml", include_in_schema=False)
+async def sitemap_dynamic():
+    """Canonical clean URL: https://<domain>/sitemap-dynamic.xml
+
+    Dynamic sitemap covering DB-backed URLs (blog posts + projects).
+    Static routes live in /public/sitemap.xml.
+    """
+    xml = await _build_sitemap_xml()
+    return Response(content=xml, media_type="application/xml")
 
 
 @router.get("/seo/preview/{slug}")

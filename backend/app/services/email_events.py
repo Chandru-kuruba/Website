@@ -27,8 +27,8 @@ EMAIL_EVENTS: List[EmailEventDef] = [
     {"key": "appointment_reschedule_admin","label":"Reschedule → admin notification","category": "client",  "description": "Internal alert on reschedule"},
     {"key": "appointment_reminder",      "label": "Appointment reminder (24h/1h)",   "category": "client",  "description": "Cron reminder before a meeting"},
     {"key": "appointment_followup",      "label": "Post-meeting follow-up",          "category": "client",  "description": "30 min after the meeting ends"},
-    {"key": "application_ack",           "label": "Intern application acknowledgement","category":"client", "description": "Sent IMMEDIATELY when student applies"},
-    {"key": "application_admin_notify",  "label": "New application → admin",         "category": "client",  "description": "Internal alert on new application"},
+    {"key": "application_ack",           "label": "Intern application acknowledgement","category":"intern", "description": "Sent IMMEDIATELY when student applies"},
+    {"key": "application_admin_notify",  "label": "New application → admin",         "category": "intern",  "description": "Internal alert on new application"},
 
     # --- INTERN lane (30s delay default) ---
     {"key": "offer_letter_issued",       "label": "Offer letter (PDF)",              "category": "intern",  "description": "Admin issues offer letter to intern"},

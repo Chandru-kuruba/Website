@@ -32,6 +32,15 @@ async def seed_admin():
 
 
 async def seed_demo_content():
+    """Demo content seed — DISABLED for production.
+
+    Admins manage projects/blog/testimonials from the admin panel:
+      - /manage-cwt-portal-2026/projects
+      - /manage-cwt-portal-2026/blog
+      - /manage-cwt-portal-2026/testimonials
+    To re-enable for a fresh-start staging env, simply remove this `return`.
+    """
+    return
     if await db.testimonials.count_documents({}) == 0:
         await db.testimonials.insert_many([
             {"id": new_id(), "name": "Dr. Emily Watson", "role": "Owner", "company": "Watson Dental, NYC",

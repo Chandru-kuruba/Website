@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
+Allow: /sitemap.xml
+Allow: /sitemap-dynamic.xml
 Disallow: /manage-cwt-portal-2026
 Disallow: /manage-cwt-portal-2026/
 Disallow: /api/
@@ -9,4 +11,4 @@ Disallow: /unsubscribe
 Disallow: /feedback/
 
 Sitemap: https://chandwebtechnology.com/sitemap.xml
-Sitemap: https://chandwebtechnology.com/api/sitemap-dynamic.xml
+Sitemap: https://chandwebtechnology.com/sitemap-dynamic.xml

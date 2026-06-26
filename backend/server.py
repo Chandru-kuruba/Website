@@ -26,7 +26,7 @@ from app.routers.templates import router as templates_router
 from app.routers.people import router as people_router
 from app.routers.analytics import router as analytics_router
 from app.routers.legal import router as legal_router
-from app.routers.seo import router as seo_router
+from app.routers.seo import router as seo_router, sitemap_router
 from app.routers.health import router as health_router
 from app.routers.tasks import router as tasks_router
 from app.routers.newsletter import router as newsletter_router
@@ -65,6 +65,7 @@ for r in (
     email_templates_admin_router,
     audit_admin_router,
     drive_admin_router,
+    sitemap_router,
 ):
     app.include_router(r)
 
