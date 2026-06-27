@@ -68,11 +68,11 @@ and remove all comments from every frontend page/component (`.js`, `.jsx`, `.css
 - P2: ESLint cleanup of pre-existing warnings (unescaped entities, empty blocks, calendar nested components).
 
 ## Implemented (Feb 2026)
-- ✅ **Email Limits page wired (Feb 26, 2026)** — `AdminEmailLimits.jsx` already existed with full UI (per-identity daily_quota, cooldown, burst_size, burst_break editing + progress bar + Save → `PUT /admin/email-identities/{id}`). Wired it into:
-  - `App.js`: import + `<Route path="email-limits" element={<AdminEmailLimits />} />`
-  - `AdminLayout.jsx`: sidebar entry "Email · Limits" with Gauge icon placed right after "Email · Quick Switch"
-  - `users_admin.py`: permission catalog updated to include `email-limits` key for staff RBAC
-  - Smoke-tested via screenshot: page renders, identity row shows godaddy-smtp with daily cap 500/cooldown 6/burst 45/break 60, sidebar link active.
+- ✅ **Email Limits — category caps (Feb 26, 2026, "470 for intern / 30 for client")**:
+  - Made the hardcoded `DAILY_CAP_CLIENT` / `DAILY_CAP_INTERN` (470 / 30) DB-configurable via a singleton doc `email_queue_settings/category_caps`.
+  - New endpoints `GET /api/admin/email-limits/category-caps` and `PUT /api/admin/email-limits/category-caps` (audited as `email_category_caps_update`).
+  - `email_queue._cap_for_bucket()` + `queue_stats()` now read live caps from DB.
+  - `AdminEmailLimits.jsx` rewritten: primary card lets admin set the **Intern bucket** (offer letters / certs / task reminders / referrals / newsletter / staff invites) and **Client bucket** (leads / quotes / appointments / admin tests). Includes today's usage progress bars and 3 one-click presets (Daily Default 470/30, Light 100/20, Burst 900/100). Per-identity throttle moved to an "Advanced" section.
 
 ## Next Action Items
 - Verify on production VPS (`chandwebtechnology.com`) that the new Email · Limits route is reachable after deploy.

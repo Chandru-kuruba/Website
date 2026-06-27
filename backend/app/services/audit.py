@@ -53,6 +53,7 @@ ACTIONS = {
     "email_template_save":   "Saved email template override",
     "email_template_reset":  "Reset email template to default",
     "email_provider_update": "Updated email provider (legacy switch)",
+    "email_category_caps_update": "Updated category daily caps (client/intern)",
 
     # auth / session
     "admin_login":           "Admin login",

@@ -35,6 +35,7 @@ _sync_client = MongoClient(MONGO_URL)
 _sync_db = _sync_client[DB_NAME]
 _queue_col = _sync_db["email_queue"]
 _quota_col = _sync_db["email_quota"]
+_settings_col = _sync_db["email_queue_settings"]  # singleton doc with category caps
 
 # Indexes (idempotent)
 try:
@@ -66,6 +67,40 @@ CATEGORY_PRIORITY = {            # lower = served first
     "intern": 1,
     "newsletter": 2,
 }
+
+
+# ---------------------------------------------------------------------------
+# DB-backed category caps (override the hardcoded defaults above)
+# Stored as a single doc {"_id": "category_caps", "client": <int>, "intern": <int>}
+# ---------------------------------------------------------------------------
+
+def get_category_caps() -> Dict[str, int]:
+    """Return the live per-category daily caps (DB override → defaults)."""
+    try:
+        doc = _settings_col.find_one({"_id": "category_caps"}) or {}
+    except Exception:
+        doc = {}
+    return {
+        "client": int(doc.get("client", DAILY_CAP_CLIENT)),
+        "intern": int(doc.get("intern", DAILY_CAP_INTERN)),
+    }
+
+
+def set_category_caps(client: Optional[int] = None, intern: Optional[int] = None) -> Dict[str, int]:
+    """Upsert the category cap overrides. Only fields passed in are updated."""
+    update: Dict[str, int] = {}
+    if client is not None:
+        update["client"] = max(0, int(client))
+    if intern is not None:
+        update["intern"] = max(0, int(intern))
+    if update:
+        update["updated_at"] = now_utc().isoformat()
+        _settings_col.update_one(
+            {"_id": "category_caps"},
+            {"$set": update},
+            upsert=True,
+        )
+    return get_category_caps()
 
 # IST offset
 try:
@@ -116,7 +151,8 @@ def _bump_quota(bucket: str) -> None:
 
 
 def _cap_for_bucket(bucket: str) -> int:
-    return DAILY_CAP_CLIENT if bucket == "client" else DAILY_CAP_INTERN
+    caps = get_category_caps()
+    return caps["client"] if bucket == "client" else caps["intern"]
 
 
 # ---------------------------------------------------------------------------
@@ -402,19 +438,20 @@ def start_worker() -> None:
 
 def queue_stats() -> Dict:
     counts = _get_today_counts()
+    caps = get_category_caps()
     by_status = {}
     for s in ("queued", "processing", "sent", "failed"):
         by_status[s] = _queue_col.count_documents({"status": s})
     return {
         "today_ist": _ist_date_str(),
         "daily_caps": {
-            "client": DAILY_CAP_CLIENT,
-            "intern": DAILY_CAP_INTERN,
+            "client": caps["client"],
+            "intern": caps["intern"],
         },
         "sent_today": counts,
         "remaining_today": {
-            "client": max(0, DAILY_CAP_CLIENT - counts["client"]),
-            "intern": max(0, DAILY_CAP_INTERN - counts["intern"]),
+            "client": max(0, caps["client"] - counts["client"]),
+            "intern": max(0, caps["intern"] - counts["intern"]),
         },
         "queue_by_status": by_status,
         "rate_limits": {
