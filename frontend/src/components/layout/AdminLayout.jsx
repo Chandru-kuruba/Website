@@ -34,6 +34,7 @@ import {
   Inbox as InboxQueue,
   ThumbsUp,
   Wrench,
+  Gauge,
   UserCog,
   LogOut,
 } from "lucide-react";
@@ -65,6 +66,7 @@ const ITEMS = [
   { to: `${ADMIN_BASE}/email-routing`, label: "Email · Event Routing", icon: Mail, key: "email-routing" },
   { to: `${ADMIN_BASE}/email-templates`, label: "Email · Templates", icon: Mail, key: "email-templates" },
   { to: `${ADMIN_BASE}/email-provider`, label: "Email · Quick Switch", icon: Mail, key: "email-provider" },
+  { to: `${ADMIN_BASE}/email-limits`, label: "Email · Limits", icon: Gauge, key: "email-limits" },
   { to: `${ADMIN_BASE}/audit-log`, label: "Audit Log", icon: Shield, key: "audit-log" },
   { to: `${ADMIN_BASE}/backup`, label: "Backups", icon: Cloud, key: "backup" },
   { to: `${ADMIN_BASE}/email-queue`, label: "Email Queue", icon: InboxQueue, key: "email-queue" },

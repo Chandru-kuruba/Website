@@ -50,6 +50,7 @@ PERMISSION_CATALOG = [
     {"key": "email-identities",     "label": "Email Identities"},
     {"key": "email-routing",        "label": "Email Routing"},
     {"key": "email-templates",      "label": "Email Templates"},
+    {"key": "email-limits",         "label": "Email Limits"},
     {"key": "email-queue",          "label": "Email Queue"},
     {"key": "audit-log",            "label": "Audit Log"},
     {"key": "backup",               "label": "Backup"},

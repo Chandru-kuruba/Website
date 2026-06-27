@@ -67,5 +67,13 @@ and remove all comments from every frontend page/component (`.js`, `.jsx`, `.css
 - P2: Review live Razorpay keys — recommend switching to test mode for QA.
 - P2: ESLint cleanup of pre-existing warnings (unescaped entities, empty blocks, calendar nested components).
 
+## Implemented (Feb 2026)
+- ✅ **Email Limits page wired (Feb 26, 2026)** — `AdminEmailLimits.jsx` already existed with full UI (per-identity daily_quota, cooldown, burst_size, burst_break editing + progress bar + Save → `PUT /admin/email-identities/{id}`). Wired it into:
+  - `App.js`: import + `<Route path="email-limits" element={<AdminEmailLimits />} />`
+  - `AdminLayout.jsx`: sidebar entry "Email · Limits" with Gauge icon placed right after "Email · Quick Switch"
+  - `users_admin.py`: permission catalog updated to include `email-limits` key for staff RBAC
+  - Smoke-tested via screenshot: page renders, identity row shows godaddy-smtp with daily cap 500/cooldown 6/burst 45/break 60, sidebar link active.
+
 ## Next Action Items
-- Run testing agent (backend + frontend) to verify e2e flows.
+- Verify on production VPS (`chandwebtechnology.com`) that the new Email · Limits route is reachable after deploy.
+- Optional: full E2E regression via testing agent covering staff users + ZeptoMail + Email Limits flows.
