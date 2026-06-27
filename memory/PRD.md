@@ -23,6 +23,11 @@ and remove all comments from every frontend page/component (`.js`, `.jsx`, `.css
 - Seeds run on startup: admin user, demo content, legal pages.
 
 ## Implemented (Jun 2026)
+- ✅ **Email Limits — category caps (Feb 26, 2026, "470 for intern / 30 for client")**:
+  - Made the hardcoded `DAILY_CAP_CLIENT` / `DAILY_CAP_INTERN` (470 / 30) DB-configurable via a singleton doc `email_queue_settings/category_caps`.
+  - New endpoints `GET /api/admin/email-limits/category-caps` and `PUT /api/admin/email-limits/category-caps` (audited as `email_category_caps_update`).
+  - `email_queue._cap_for_bucket()` + `queue_stats()` now read live caps from DB.
+  - `AdminEmailLimits.jsx` rewritten: primary card lets admin set Intern + Client buckets with progress bars and 3 one-click presets. Per-identity throttle moved to "Advanced".
 - ✅ Cloned `main-5` branch into `/app/{backend,frontend}` (overwrote existing scaffolding).
 - ✅ Installed Python deps (filtered out emergentintegrations/litellm — not used by app code).
 - ✅ Installed frontend deps via `yarn`.
@@ -68,7 +73,13 @@ and remove all comments from every frontend page/component (`.js`, `.jsx`, `.css
 - P2: ESLint cleanup of pre-existing warnings (unescaped entities, empty blocks, calendar nested components).
 
 ## Implemented (Feb 2026)
-- ✅ **Email Limits — category caps (Feb 26, 2026, "470 for intern / 30 for client")**:
+- ✅ **Production domain swap (Feb 26, 2026)** — flipped all preview URLs to `chandwebtechnology.com`:
+  - `frontend/.env`: `REACT_APP_BACKEND_URL=https://chandwebtechnology.com`
+  - `backend/.env`: `FRONTEND_URL=https://chandwebtechnology.com`, `GOOGLE_REDIRECT_URI=https://chandwebtechnology.com/api/oauth/calendar/callback`
+  - Drive OAuth redirect (`_drive_redirect_uri()`) derives from `FRONTEND_URL` → automatically `https://chandwebtechnology.com/api/oauth/drive/callback`.
+  - Admin login changed to `Chandru@chandwebtechnology.com / Hanumantha@1972` (super_admin role seeded on boot).
+  - Cleaned `chand-saas-build.preview.emergentagent.com` placeholders out of `email_templates.py` SAMPLE_CONTEXT.
+  - Verified: backend boots, admin login succeeds, codebase grep for any preview URL across `frontend/src` + `backend/app` returns empty.
   - Made the hardcoded `DAILY_CAP_CLIENT` / `DAILY_CAP_INTERN` (470 / 30) DB-configurable via a singleton doc `email_queue_settings/category_caps`.
   - New endpoints `GET /api/admin/email-limits/category-caps` and `PUT /api/admin/email-limits/category-caps` (audited as `email_category_caps_update`).
   - `email_queue._cap_for_bucket()` + `queue_stats()` now read live caps from DB.
