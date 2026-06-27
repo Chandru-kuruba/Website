@@ -44,6 +44,7 @@ EMAIL_EVENTS: List[EmailEventDef] = [
 
     # --- ADMIN UI test sends ---
     {"key": "admin_test_send",           "label": "Admin test send",                 "category": "client",  "description": "From the Email admin panel"},
+    {"key": "staff_invite",              "label": "Staff user invitation",           "category": "intern",  "description": "Sent when admin creates a new staff user"},
 ]
 
 

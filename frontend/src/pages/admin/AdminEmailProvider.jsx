@@ -15,6 +15,10 @@ export default function AdminEmailProvider() {
   const [apiKey, setApiKey] = useState("");
   const [fromAddr, setFromAddr] = useState("");
   const [replyTo, setReplyTo] = useState("");
+  const [zToken, setZToken] = useState("");
+  const [zFrom, setZFrom] = useState("");
+  const [zReplyTo, setZReplyTo] = useState("");
+  const [zRegion, setZRegion] = useState("in");
 
   const load = async () => {
     setLoading(true);
@@ -24,7 +28,11 @@ export default function AdminEmailProvider() {
       setProvider(data.provider || "smtp");
       setFromAddr(data.resend_from || "");
       setReplyTo(data.resend_reply_to || "");
-      setApiKey(""); 
+      setZFrom(data.zepto_from || "");
+      setZReplyTo(data.zepto_reply_to || "");
+      setZRegion(data.zepto_region || "in");
+      setApiKey("");
+      setZToken("");
     } catch (e) {
       toast.error(formatApiError(e.response?.data?.detail) || e.message);
     } finally {
@@ -42,12 +50,16 @@ export default function AdminEmailProvider() {
         provider,
         resend_from: fromAddr || null,
         resend_reply_to: replyTo || null,
+        zepto_from: zFrom || null,
+        zepto_reply_to: zReplyTo || null,
+        zepto_region: zRegion,
       };
-
       if (apiKey && apiKey.trim() !== "") body.resend_api_key = apiKey.trim();
+      if (zToken && zToken.trim() !== "") body.zepto_token = zToken.trim();
       const { data } = await api.put("/admin/email-provider", body);
       setCfg(data.config);
       setApiKey("");
+      setZToken("");
       toast.success("Email provider config saved");
     } catch (e2) {
       toast.error(formatApiError(e2.response?.data?.detail) || e2.message);
@@ -75,6 +87,7 @@ export default function AdminEmailProvider() {
   };
 
   const isResend = provider === "resend";
+  const isZepto = provider === "zepto";
 
   return (
     <div className="p-8" data-testid="admin-email-provider">
@@ -113,10 +126,68 @@ export default function AdminEmailProvider() {
                   </div>
                   <div className="text-xs text-white/50 mt-1">resend.com · 3,000/mo free · pro $20/mo for 50k</div>
                 </button>
+                <button
+                  type="button"
+                  data-testid="provider-zepto-btn"
+                  onClick={() => setProvider("zepto")}
+                  className={`p-4 border text-left transition-all ${provider === "zepto" ? "border-[#FFD43B] bg-[#1a1a1a]" : "border-white/10 hover:border-white/30"}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="font-display font-bold text-lg">ZeptoMail</div>
+                    {provider === "zepto" && <CheckCircle2 className="w-5 h-5 text-[#FFD43B]" />}
+                  </div>
+                  <div className="text-xs text-white/50 mt-1">zoho · 10k free signup credits · ₹2.50/1k after</div>
+                </button>
               </div>
             </div>
 
-            <div className={isResend ? "" : "opacity-50 pointer-events-none"}>
+            <div className={isZepto ? "" : "hidden"}>
+              <div className="text-[11px] uppercase tracking-[0.3em] text-white/40 font-mono mb-3">ZeptoMail (Zoho) credentials</div>
+
+              <label className="block text-xs text-white/60 mb-1">Send Token</label>
+              <input
+                type="password"
+                value={zToken}
+                data-testid="zepto-token-input"
+                onChange={(e) => setZToken(e.target.value)}
+                placeholder={cfg?.zepto_token_set ? cfg.zepto_token_masked || "•••••••• (already set — leave blank to keep)" : "Zoho-enczapikey ..."}
+                className="w-full px-3 py-2.5 bg-[#0A0A0A] border border-white/10 text-sm text-white font-mono"
+              />
+              <div className="text-[11px] text-white/40 mt-1">
+                Get it from ZeptoMail → Mail Agents → Setup Info → &ldquo;Send mail using API&rdquo; → Send Mail Token.
+              </div>
+
+              <label className="block text-xs text-white/60 mt-4 mb-1">Region</label>
+              <select value={zRegion} data-testid="zepto-region-input"
+                onChange={(e) => setZRegion(e.target.value)}
+                className="w-full px-3 py-2.5 bg-[#0A0A0A] border border-white/10 text-sm text-white">
+                <option value="in">India · api.zeptomail.in</option>
+                <option value="com">Global / US · api.zeptomail.com</option>
+              </select>
+
+              <label className="block text-xs text-white/60 mt-4 mb-1">From address</label>
+              <input
+                value={zFrom}
+                data-testid="zepto-from-input"
+                onChange={(e) => setZFrom(e.target.value)}
+                placeholder="no-reply@chandwebtechnology.com"
+                className="w-full px-3 py-2.5 bg-[#0A0A0A] border border-white/10 text-sm text-white font-mono"
+              />
+              <div className="text-[11px] text-white/40 mt-1">
+                Must be on a domain you&apos;ve added &amp; verified in ZeptoMail.
+              </div>
+
+              <label className="block text-xs text-white/60 mt-4 mb-1">Reply-To (optional)</label>
+              <input
+                value={zReplyTo}
+                data-testid="zepto-replyto-input"
+                onChange={(e) => setZReplyTo(e.target.value)}
+                placeholder="support@chandwebtechnology.com"
+                className="w-full px-3 py-2.5 bg-[#0A0A0A] border border-white/10 text-sm text-white font-mono"
+              />
+            </div>
+
+            <div className={isResend ? "" : "hidden"}>
               <div className="text-[11px] uppercase tracking-[0.3em] text-white/40 font-mono mb-3">Resend credentials</div>
 
               <label className="block text-xs text-white/60 mb-1">API Key</label>
@@ -215,6 +286,15 @@ export default function AdminEmailProvider() {
                   className="bg-white/10 text-white px-3 py-2.5 text-xs font-bold hover:bg-white/20 disabled:opacity-50"
                 >
                   Resend
+                </button>
+                <button
+                  type="button"
+                  data-testid="test-zepto-btn"
+                  disabled={testing}
+                  onClick={() => sendTest("zepto")}
+                  className="bg-white/10 text-white px-3 py-2.5 text-xs font-bold hover:bg-white/20 disabled:opacity-50"
+                >
+                  ZeptoMail
                 </button>
               </div>
             </div>

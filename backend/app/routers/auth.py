@@ -5,6 +5,7 @@ import jwt
 import pyotp
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from app.config import JWT_SECRET, JWT_ALGO, ACCESS_TTL_MIN
 from app.db import db
@@ -47,6 +48,9 @@ async def login(payload: LoginIn, request: Request):
         )
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
+    if user.get("enabled") is False:
+        raise HTTPException(status_code=403, detail="Account disabled. Contact admin.")
+
     if user.get("totp_enabled") and user.get("totp_secret"):
         if not payload.totp_code:
             raise HTTPException(status_code=401, detail="totp_required")
@@ -59,7 +63,15 @@ async def login(payload: LoginIn, request: Request):
     access = create_access_token(user["id"], user["email"], user["role"])
     refresh = create_refresh_token(user["id"])
     resp = JSONResponse({
-        "user": {"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]},
+        "user": {
+            "id": user["id"],
+            "email": user["email"],
+            "name": user["name"],
+            "role": user["role"],
+            "permissions": user.get("permissions") or [],
+            "must_setup_totp": bool(user.get("must_setup_totp")) and user.get("role") == "staff",
+            "must_reset_password": bool(user.get("must_reset_password")),
+        },
         "access_token": access,
     })
     set_auth_cookies(resp, access, refresh)
@@ -85,7 +97,43 @@ async def logout(request: Request):
 
 @router.get("/auth/me")
 async def me(user: dict = Depends(get_current_user)):
-    return {"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]}
+    return {
+        "id": user["id"],
+        "email": user["email"],
+        "name": user["name"],
+        "role": user["role"],
+        "permissions": user.get("permissions") or [],
+        "must_setup_totp": bool(user.get("must_setup_totp")) and user.get("role") == "staff",
+        "must_reset_password": bool(user.get("must_reset_password")),
+        "totp_enabled": bool(user.get("totp_enabled")),
+    }
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/auth/change-password")
+async def change_password(
+    payload: PasswordChangeIn, request: Request,
+    user: dict = Depends(get_current_user),
+):
+    full = await db.users.find_one({"id": user["id"]})
+    if not full or not verify_password(payload.current_password, full["password_hash"]):
+        raise HTTPException(401, "Current password is incorrect")
+    from app.services.security import hash_password
+    await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {
+            "password_hash": hash_password(payload.new_password),
+            "must_reset_password": False,
+            "password_changed_at": now_utc().isoformat(),
+        }},
+    )
+    await audit_log(user, "password_change", target_type="user",
+                    target_id=user.get("email"), request=request)
+    return {"ok": True}
 
 
 @router.post("/auth/refresh")

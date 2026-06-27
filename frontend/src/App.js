@@ -57,6 +57,8 @@ import AdminAuditLog from "@/pages/admin/AdminAuditLog";
 import AdminBackup from "@/pages/admin/AdminBackup";
 import AdminEmailQueue from "@/pages/admin/AdminEmailQueue";
 import AdminFeedback from "@/pages/admin/AdminFeedback";
+import AdminUtilities from "@/pages/admin/AdminUtilities";
+import AdminUsers from "@/pages/admin/AdminUsers";
 import AdminWhatsAppGroups from "@/pages/admin/AdminWhatsAppGroups";
 import AdminSecurity from "@/pages/admin/AdminSecurity";
 import AdminLegal from "@/pages/admin/AdminLegal";
@@ -134,6 +136,8 @@ function App() {
             <Route path="backup" element={<AdminBackup />} />
             <Route path="email-queue" element={<AdminEmailQueue />} />
             <Route path="feedback" element={<AdminFeedback />} />
+            <Route path="utilities" element={<AdminUtilities />} />
+            <Route path="users" element={<AdminUsers />} />
             <Route path="security" element={<AdminSecurity />} />
             <Route path="legal" element={<AdminLegal />} />
           </Route>

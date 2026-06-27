@@ -34,6 +34,13 @@ ACTIONS = {
     # internships / leads
     "appointment_meta_update": "Updated appointment quote/payment meta",
     "intern_status_update":  "Updated internship application status",
+    "asset_upload":          "Uploaded image asset",
+    "asset_add":             "Added image/video asset (URL)",
+    "asset_delete":          "Deleted asset",
+    "qr_generate":           "Generated QR code",
+    "staff_user_create":     "Created staff user",
+    "staff_user_update":     "Updated staff user (perms / password / TOTP)",
+    "staff_user_delete":     "Deleted staff user",
     "lead_status_update":    "Updated lead status",
     "lead_delete":           "Deleted lead",
 

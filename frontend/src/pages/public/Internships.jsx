@@ -116,12 +116,11 @@ export default function Internships() {
           <Field label="GitHub URL" value={form.github} onChange={(v) => setForm({ ...form, github: v })} testid="intern-github" />
           <div className="md:col-span-2">
             <label className="text-xs font-mono-tag uppercase tracking-widest text-[#4B5563] mb-1 block">
-              Resume (PDF / DOC, max 2 MB) *
+              Resume (PDF / DOC, max 2 MB) — optional
             </label>
             <input
               type="file"
               accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-              required
               data-testid="intern-resume-file"
               onChange={async (e) => {
                 const f = e.target.files?.[0];

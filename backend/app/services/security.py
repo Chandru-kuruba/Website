@@ -86,6 +86,31 @@ async def get_current_user(request: Request) -> dict:
 
 
 async def require_admin(user: dict = Depends(get_current_user)) -> dict:
-    if user.get("role") not in ("admin", "super_admin"):
-        raise HTTPException(status_code=403, detail="Admin only")
+    if user.get("role") not in ("admin", "super_admin", "staff"):
+        raise HTTPException(status_code=403, detail="Admin/staff only")
     return user
+
+
+async def require_super_admin(user: dict = Depends(get_current_user)) -> dict:
+    """Only super_admin can manage users + permissions."""
+    if user.get("role") not in ("admin", "super_admin"):
+        raise HTTPException(status_code=403, detail="Super admin only")
+    return user
+
+
+def require_permission(perm: str):
+    """Dependency factory — gate an endpoint on a per-module permission.
+
+    super_admin / admin → always pass.
+    staff → must have `perm` in their `permissions` list.
+    """
+    async def _dep(user: dict = Depends(get_current_user)) -> dict:
+        role = user.get("role")
+        if role in ("admin", "super_admin"):
+            return user
+        if role == "staff":
+            perms = user.get("permissions") or []
+            if perm in perms or "*" in perms:
+                return user
+        raise HTTPException(status_code=403, detail=f"Permission required: {perm}")
+    return _dep

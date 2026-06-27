@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="7" time="5.715" timestamp="2026-06-27T01:03:07.288936+00:00" hostname="agent-env-48f162a4-73ec-4d3b-b98e-aa24a65e2188"><testcase classname="backend.tests.test_iteration11_users_perms" name="test_permissions_catalog_returns_31_keys" time="0.609" /><testcase classname="backend.tests.test_iteration11_users_perms.TestStaffUserLifecycle" name="test_full_lifecycle" time="2.715" /><testcase classname="backend.tests.test_iteration11_users_perms" name="test_super_admin_cannot_be_deleted" time="0.099" /><testcase classname="backend.tests.test_iteration11_users_perms" name="test_duplicate_email_rejected" time="0.416" /><testcase classname="backend.tests.test_iteration11_users_perms.TestEmailProviderZepto" name="test_get_exposes_zepto_fields" time="0.046" /><testcase classname="backend.tests.test_iteration11_users_perms.TestEmailProviderZepto" name="test_put_persists_zepto_and_switches_provider" time="0.093" /><testcase classname="backend.tests.test_iteration11_users_perms.TestEmailProviderZepto" name="test_test_send_route_wired_zepto" time="1.526"><failure message="requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)">/root/.venv/lib/python3.11/site-packages/requests/models.py:1116: in json
+    return complexjson.loads(self.text, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/decoder.py:337: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/decoder.py:355: in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+E   json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+During handling of the above exception, another exception occurred:
+backend/tests/test_iteration11_users_perms.py:291: in test_test_send_route_wired_zepto
+    assert "zepto" in r.json().get("detail", "").lower() or "send failed" in r.json().get("detail", "").lower()
+                      ^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/models.py:1120: in json
+    raise RequestsJSONDecodeError(e.msg, e.doc, e.pos)
+E   requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)</failure></testcase></testsuite></testsuites>

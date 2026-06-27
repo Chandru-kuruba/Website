@@ -19,6 +19,7 @@ const EMPTY = {
   burst_break_seconds: 60,
   smtp: { host: "", port: 465, user: "", password: "", use_ssl: true },
   resend: { api_key: "" },
+  zepto: { token: "", region: "in" },
 };
 
 export default function AdminEmailIdentities() {
@@ -44,6 +45,7 @@ export default function AdminEmailIdentities() {
       ...it,
       smtp: { ...EMPTY.smtp, ...(it.smtp || {}), password: "" },
       resend: { ...EMPTY.resend, ...(it.resend || {}), api_key: "" },
+      zepto: { ...EMPTY.zepto, ...(it.zepto || {}), token: "" },
     });
   };
   const startNew = () => setEditing({ ...EMPTY });
@@ -56,11 +58,13 @@ export default function AdminEmailIdentities() {
 
       delete payload.smtp.password_masked;
       delete payload.resend.api_key_masked;
+      delete payload.zepto.token_masked;
       delete payload.created_at;
       delete payload.updated_at;
       delete payload.updated_by;
       if (!payload.smtp.password) delete payload.smtp.password;
       if (!payload.resend.api_key) delete payload.resend.api_key;
+      if (!payload.zepto.token) delete payload.zepto.token;
 
       if (editing.id) {
         await api.put(`/admin/email-identities/${editing.id}`, payload);
@@ -178,13 +182,14 @@ export default function AdminEmailIdentities() {
 
 function IdentityCard({ it, onEdit, onDelete, onTest, onMakeDefault }) {
   const isResend = it.provider === "resend";
+  const isZepto = it.provider === "zepto";
   return (
     <div className="bg-[#111] border border-white/10 p-5" data-testid={`identity-row-${it.name}`}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.3em] font-mono text-white/40">
-            {isResend ? <Send className="w-3 h-3" /> : <Server className="w-3 h-3" />}
-            {it.provider}
+            {isResend ? <Send className="w-3 h-3" /> : isZepto ? <Mail className="w-3 h-3" /> : <Server className="w-3 h-3" />}
+            {isZepto ? `zepto · ${it.zepto?.region || "in"}` : it.provider}
           </div>
           <div className="font-display font-bold text-xl mt-1 inline-flex items-center gap-2">
             {it.name}
@@ -244,6 +249,7 @@ function IdentityCard({ it, onEdit, onDelete, onTest, onMakeDefault }) {
 
 function IdentityModal({ editing, setEditing, onCancel, onSave }) {
   const isResend = editing.provider === "resend";
+  const isZepto = editing.provider === "zepto";
   const upd = (path, val) => {
     setEditing((prev) => {
       const next = { ...prev };
@@ -288,6 +294,7 @@ function IdentityModal({ editing, setEditing, onCancel, onSave }) {
               onChange={(e) => upd("provider", e.target.value)} className="input">
               <option value="smtp">SMTP</option>
               <option value="resend">Resend</option>
+              <option value="zepto">ZeptoMail (Zoho)</option>
             </select>
           </Field>
           <Field label="From address (full RFC)">
@@ -342,6 +349,30 @@ function IdentityModal({ editing, setEditing, onCancel, onSave }) {
                 onChange={(e) => upd("resend.api_key", e.target.value)} className="input"
                 placeholder={editing.resend?.api_key_masked || "re_..."} />
             </Field>
+          </fieldset>
+        )}
+
+        {isZepto && (
+          <fieldset className="mt-5 border border-white/10 p-4">
+            <legend className="text-[11px] uppercase tracking-[0.3em] text-white/50 font-mono px-1">ZeptoMail (Zoho) credentials</legend>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Send Token (blank = keep)">
+                <input type="password" value={editing.zepto?.token || ""} data-testid="id-zepto-token"
+                  onChange={(e) => upd("zepto.token", e.target.value)} className="input"
+                  placeholder={editing.zepto?.token_masked || "Zoho-enczapikey ..."} />
+              </Field>
+              <Field label="Region">
+                <select value={editing.zepto?.region || "in"} data-testid="id-zepto-region"
+                  onChange={(e) => upd("zepto.region", e.target.value)} className="input">
+                  <option value="in">India · api.zeptomail.in</option>
+                  <option value="com">Global · api.zeptomail.com</option>
+                </select>
+              </Field>
+            </div>
+            <p className="text-[11px] text-white/40 font-mono-tag mt-2">
+              Get the token from ZeptoMail → Mail Agents → Setup Info → &ldquo;Send mail using API&rdquo; → Send Mail Token.
+              The &ldquo;from&rdquo; address above MUST be on a domain you&apos;ve verified in ZeptoMail.
+            </p>
           </fieldset>
         )}
 

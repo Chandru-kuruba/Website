@@ -116,12 +116,20 @@ def send_email(
 ) -> bool:
     # Provider switch — DB-controlled, no restart needed.
     try:
-        from app.services.email_provider import get_active_provider, send_via_resend
-        if get_active_provider() == "resend":
+        from app.services.email_provider import (
+            get_active_provider, send_via_resend, send_via_zepto,
+        )
+        provider = get_active_provider()
+        if provider == "resend":
             ok = send_via_resend(to_email, subject, html_body, text_body, attachments)
             if ok:
                 return True
             logger.info("[EMAIL] Resend send failed — falling back to SMTP for this send")
+        elif provider == "zepto":
+            ok = send_via_zepto(to_email, subject, html_body, text_body, attachments)
+            if ok:
+                return True
+            logger.info("[EMAIL] ZeptoMail send failed — falling back to SMTP for this send")
     except Exception as e:  # pragma: no cover
         logger.error(f"[EMAIL] provider lookup failed, defaulting to SMTP :: {e}")
 

@@ -35,9 +35,14 @@ class ResendCreds(BaseModel):
     api_key: Optional[str] = None  # blank/null = keep existing
 
 
+class ZeptoCreds(BaseModel):
+    token: Optional[str] = None    # ZeptoMail Send Token (Zoho-enczapikey ...)
+    region: Optional[str] = Field(default="in", pattern="^(in|com)$")
+
+
 class IdentityIn(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
-    provider: str = Field(..., pattern="^(smtp|resend)$")
+    provider: str = Field(..., pattern="^(smtp|resend|zepto)$")
     from_addr: str
     reply_to: Optional[str] = ""
     enabled: bool = True
@@ -48,6 +53,7 @@ class IdentityIn(BaseModel):
     burst_break_seconds: int = 60
     smtp: Optional[SmtpCreds] = None
     resend: Optional[ResendCreds] = None
+    zepto: Optional[ZeptoCreds] = None
 
 
 class RouteIn(BaseModel):

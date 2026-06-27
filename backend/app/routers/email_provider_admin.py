@@ -11,6 +11,7 @@ from app.services.email_provider import (
     get_config_for_admin,
     invalidate_cache,
     send_via_resend,
+    send_via_zepto,
     upsert_config,
 )
 from app.services.security import require_admin
@@ -19,15 +20,19 @@ router = APIRouter(prefix="/api")
 
 
 class EmailProviderConfigIn(BaseModel):
-    provider: str = Field(..., pattern="^(smtp|resend)$")
-    resend_api_key: Optional[str] = None  # blank/null → keep existing
-    resend_from: Optional[str] = None     # e.g. "Brand <hi@chandwebtechnology.com>"
+    provider: str = Field(..., pattern="^(smtp|resend|zepto)$")
+    resend_api_key: Optional[str] = None
+    resend_from: Optional[str] = None
     resend_reply_to: Optional[str] = None
+    zepto_token: Optional[str] = None
+    zepto_from: Optional[str] = None
+    zepto_reply_to: Optional[str] = None
+    zepto_region: Optional[str] = Field(None, pattern="^(in|com)$")
 
 
 class TestSendIn(BaseModel):
     to_email: EmailStr
-    provider_override: Optional[str] = Field(None, pattern="^(smtp|resend)$")
+    provider_override: Optional[str] = Field(None, pattern="^(smtp|resend|zepto)$")
 
 
 @router.get("/admin/email-provider")
@@ -47,6 +52,10 @@ async def admin_update_provider(
         resend_from=payload.resend_from,
         resend_reply_to=payload.resend_reply_to,
         updated_by=admin.get("email") or "admin",
+        zepto_token=payload.zepto_token,
+        zepto_from=payload.zepto_from,
+        zepto_reply_to=payload.zepto_reply_to,
+        zepto_region=payload.zepto_region,
     )
     await audit_log(admin, "email_provider_update", target_type="email_provider",
                     target_id=payload.provider,
@@ -83,6 +92,11 @@ async def admin_test_send(
         if not ok:
             raise HTTPException(502, "Resend send failed. Check API key + verified domain.")
         return {"ok": True, "via": "resend"}
+    elif override == "zepto":
+        ok = send_via_zepto(payload.to_email, subject, html, None, None)
+        if not ok:
+            raise HTTPException(502, "ZeptoMail send failed. Check token + verified sender.")
+        return {"ok": True, "via": "zepto"}
     elif override == "smtp":
         # Temporarily mask the DB provider, send via SMTP path, then restore.
         from app.services import email_provider as _ep

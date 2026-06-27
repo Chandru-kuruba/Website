@@ -1,17 +1,39 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import { toast } from "sonner";
-import { ShieldCheck, ShieldOff, Smartphone, Copy } from "lucide-react";
+import { ShieldCheck, ShieldOff, Smartphone, Copy, KeyRound } from "lucide-react";
 import AdminHeader from "./_AdminHeader";
 
 export default function AdminSecurity() {
+  const [search] = useSearchParams();
+  const force = search.get("force");
+  const { user, refresh } = useAuth();
   const [status, setStatus] = useState({ enabled: false });
-  const [setup, setSetup] = useState(null); 
+  const [setup, setSetup] = useState(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
 
   const [pwd, setPwd] = useState("");
   const [disableCode, setDisableCode] = useState("");
+
+  const [pwForm, setPwForm] = useState({ current: "", next: "", confirm: "" });
+  const [pwBusy, setPwBusy] = useState(false);
+
+  const changePassword = async () => {
+    if (!pwForm.current || !pwForm.next) return toast.error("Both fields are required");
+    if (pwForm.next.length < 8) return toast.error("New password must be 8+ characters");
+    if (pwForm.next !== pwForm.confirm) return toast.error("Passwords don't match");
+    setPwBusy(true);
+    try {
+      await api.post("/auth/change-password", { current_password: pwForm.current, new_password: pwForm.next });
+      toast.success("Password changed");
+      setPwForm({ current: "", next: "", confirm: "" });
+      await refresh();
+    } catch (e) { toast.error(formatApiError(e.response?.data?.detail) || e.message); }
+    finally { setPwBusy(false); }
+  };
 
   const loadStatus = async () => {
     try {
@@ -80,6 +102,50 @@ export default function AdminSecurity() {
   return (
     <div className="p-8" data-testid="admin-security">
       <AdminHeader title="Security & 2FA" tag="Account hardening" subtitle="Add a second factor with Google Authenticator. Once enabled, sign-in requires both password and a 6-digit code." />
+
+      {(force === "setup" || user?.must_setup_totp) && (
+        <div className="mb-6 bg-yellow-400/10 border border-yellow-400/40 p-4" data-testid="force-totp-banner">
+          <div className="text-[10px] uppercase tracking-widest text-yellow-300 font-mono-tag">⚠ ACTION REQUIRED</div>
+          <div className="text-white text-sm mt-1">
+            Your administrator requires you to enable Google Authenticator before accessing the panel.
+            Please scan the QR code below with the Google Authenticator app and enter the 6-digit code.
+          </div>
+        </div>
+      )}
+      {(force === "password" || user?.must_reset_password) && (
+        <div className="mb-6 bg-red-500/10 border border-red-500/40 p-4" data-testid="force-pw-banner">
+          <div className="text-[10px] uppercase tracking-widest text-red-300 font-mono-tag">⚠ CHANGE TEMPORARY PASSWORD</div>
+          <div className="text-white text-sm mt-1">
+            Please change your temporary password to continue.
+          </div>
+        </div>
+      )}
+
+      <div className="bg-[#0A0A0A] border border-white/10 p-6 mb-6" data-testid="change-pw-card">
+        <div className="font-mono-tag text-xs uppercase tracking-[0.3em] text-[#FFD43B]">/ Change password</div>
+        <div className="font-display text-xl font-bold mt-2 mb-4 inline-flex items-center gap-2">
+          <KeyRound className="w-5 h-5" /> Update your password
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <input type="password" placeholder="Current password" value={pwForm.current}
+            data-testid="pw-current"
+            onChange={(e) => setPwForm({ ...pwForm, current: e.target.value })}
+            className="bg-black/40 border border-white/10 px-3 py-2 text-white text-sm" />
+          <input type="password" placeholder="New password (8+ chars)" value={pwForm.next}
+            data-testid="pw-new"
+            onChange={(e) => setPwForm({ ...pwForm, next: e.target.value })}
+            className="bg-black/40 border border-white/10 px-3 py-2 text-white text-sm" />
+          <input type="password" placeholder="Confirm new password" value={pwForm.confirm}
+            data-testid="pw-confirm"
+            onChange={(e) => setPwForm({ ...pwForm, confirm: e.target.value })}
+            className="bg-black/40 border border-white/10 px-3 py-2 text-white text-sm" />
+        </div>
+        <button onClick={changePassword} disabled={pwBusy}
+          data-testid="pw-change"
+          className="mt-3 bg-[#FFD43B] text-[#0A0A0A] px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#FFC107] disabled:opacity-50">
+          {pwBusy ? "Saving…" : "Change password"}
+        </button>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-[#0A0A0A] border border-white/10 p-6" data-testid="totp-card">

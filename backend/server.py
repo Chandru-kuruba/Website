@@ -39,6 +39,8 @@ from app.routers.email_identities_admin import router as email_identities_admin_
 from app.routers.email_templates_admin import router as email_templates_admin_router
 from app.routers.audit_admin import router as audit_admin_router
 from app.routers.drive_admin import router as drive_admin_router
+from app.routers.utils_admin import router as utils_admin_router
+from app.routers.users_admin import router as users_admin_router
 
 from app.services.seed import seed_admin, seed_demo_content, seed_legal_pages
 from app.services.reminders import reminders_loop
@@ -65,6 +67,8 @@ for r in (
     email_templates_admin_router,
     audit_admin_router,
     drive_admin_router,
+    utils_admin_router,
+    users_admin_router,
     sitemap_router,
 ):
     app.include_router(r)

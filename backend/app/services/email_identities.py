@@ -195,8 +195,16 @@ def list_identities() -> List[Dict]:
             k = rs["api_key"]
             rs["api_key_masked"] = (k[:6] + "•" * max(4, len(k) - 10) + k[-4:]) if len(k) > 10 else "set"
             rs.pop("api_key", None)
+        zp = r.get("zepto") or {}
+        if zp.get("token"):
+            t = zp["token"]
+            zp["token_masked"] = (t[:8] + "•" * max(4, len(t) - 12) + t[-4:]) if len(t) > 12 else "set"
+            zp.pop("token", None)
+        if "region" not in zp:
+            zp["region"] = "in"
         r["smtp"] = smtp
         r["resend"] = rs
+        r["zepto"] = zp
     return rows
 
 
@@ -241,6 +249,17 @@ def upsert_identity(payload: Dict, updated_by: str, identity_id: Optional[str] =
         if payload["resend"].get("api_key"):
             new_resend["api_key"] = payload["resend"]["api_key"]
     update["resend"] = new_resend
+
+    # Merge ZeptoMail creds (Zoho TransMail)
+    new_zepto = dict(existing.get("zepto") or {})
+    if payload.get("zepto"):
+        if payload["zepto"].get("token"):
+            new_zepto["token"] = payload["zepto"]["token"]
+        if payload["zepto"].get("region"):
+            new_zepto["region"] = "in" if payload["zepto"]["region"] == "in" else "com"
+    if "region" not in new_zepto:
+        new_zepto["region"] = "in"
+    update["zepto"] = new_zepto
 
     if identity_id:
         _id_col.update_one({"id": identity_id}, {"$set": update})
@@ -490,7 +509,68 @@ def send_via_identity(
     provider = (identity.get("provider") or "smtp").lower()
     if provider == "resend":
         return _send_via_resend(identity, to_email, subject, html_body, text_body, attachments)
+    if provider == "zepto":
+        return _send_via_zepto(identity, to_email, subject, html_body, text_body, attachments)
     return _send_via_smtp(identity, to_email, subject, html_body, text_body, attachments)
+
+
+def _send_via_zepto(identity: Dict, to_email: str, subject: str, html: str,
+                     text: Optional[str], attachments: Optional[List[Dict]]) -> bool:
+    """Send via ZeptoMail using THIS identity's stored token + region."""
+    import base64 as _b64
+    import requests
+    z = identity.get("zepto") or {}
+    token = z.get("token")
+    region = "in" if (z.get("region") or "in").lower() == "in" else "com"
+    from_addr = identity.get("from_addr") or ""
+    reply_to = identity.get("reply_to") or ""
+    if not token or not from_addr:
+        logger.error(f"[ZEPTO·{identity.get('name')}] token or from_addr missing")
+        return False
+    endpoint = f"https://api.zeptomail.{region}/v1.1/email"
+    auth_value = token if token.lower().startswith("zoho-enczapikey") else f"Zoho-enczapikey {token}"
+    payload: Dict = {
+        "from": {"address": from_addr},
+        "to": [{"email_address": {"address": to_email}}],
+        "subject": subject,
+        "htmlbody": html,
+    }
+    if text:
+        payload["textbody"] = text
+    if reply_to:
+        payload["reply_to"] = [{"address": reply_to}]
+    if attachments:
+        atts = []
+        for a in attachments:
+            if not a or not a.get("content"):
+                continue
+            content = a["content"]
+            if isinstance(content, (bytes, bytearray)):
+                content_b64 = _b64.b64encode(bytes(content)).decode("ascii")
+            else:
+                content_b64 = str(content)
+            atts.append({
+                "content": content_b64,
+                "mime_type": a.get("mime") or "application/octet-stream",
+                "name": a.get("filename", "attachment.bin"),
+            })
+        if atts:
+            payload["attachments"] = atts
+    try:
+        r = requests.post(
+            endpoint,
+            headers={"Authorization": auth_value, "Accept": "application/json",
+                     "Content-Type": "application/json"},
+            json=payload, timeout=20,
+        )
+        if 200 <= r.status_code < 300:
+            logger.info(f"[ZEPTO·{identity.get('name')} SENT] to={to_email} status={r.status_code}")
+            return True
+        logger.error(f"[ZEPTO·{identity.get('name')} ERROR] status={r.status_code} body={r.text[:400]}")
+        return False
+    except Exception as e:
+        logger.error(f"[ZEPTO·{identity.get('name')} EXCEPTION] :: {e}")
+        return False
 
 
 # ---------------------------------------------------------------------------
